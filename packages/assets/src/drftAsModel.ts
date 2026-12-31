@@ -58,8 +58,9 @@ export function drftAsModel(source: ArrayBuffer | DrftAsset): ModelImport {
     ...(textures.length === 0
       ? {}
       : { textures: textures.map(({ name, bytes }) => ({ name, bytes })) }),
-    ...(skins.length === 0 ? {} : { skins }),
-    ...(clips.length === 0 ? {} : { clips }),
+    /* Always, and empty where there are none, as a glTF is answered: a game that asks how many there are asks both the same way. */
+    skins,
+    clips,
     ...(nodes.length === 0 ? {} : { nodes }),
     ...(lights.length === 0 ? {} : { lights }),
     carried: Object.fromEntries(

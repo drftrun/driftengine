@@ -17,6 +17,13 @@ const BIAS = 15;
 const MANTISSA_BITS = 9;
 const MANTISSA_VALUES = 1 << MANTISSA_BITS;
 const MAX_EXPONENT = 31;
+/** What one step of a channel is for each exponent. */
+const SCALES = Float64Array.from(
+  { length: MAX_EXPONENT + 2 },
+  (_, e) => 2 ** (e - BIAS - MANTISSA_BITS),
+);
+const AS_FLOAT = new Float32Array(1);
+const AS_BITS = new Uint32Array(AS_FLOAT.buffer);
 
 /** The largest value the format holds: 511/512 of 2^16. */
 export const RGB9E5_MAX = ((MANTISSA_VALUES - 1) / MANTISSA_VALUES) * 2 ** (MAX_EXPONENT - BIAS);
@@ -29,8 +36,14 @@ export function packRgb9e5(red: number, green: number, blue: number): number {
   const g = clampChannel(green);
   const b = clampChannel(blue);
   const largest = Math.max(r, g, b);
-  let exponent = Math.max(-BIAS - 1, Math.floor(Math.log2(largest))) + 1 + BIAS;
-  let scale = 2 ** (exponent - BIAS - MANTISSA_BITS);
+  /* The exponent out of the number's own bits: a logarithm and a power a texel were most of what a page of light took to pack. */
+  AS_FLOAT[0] = largest;
+  let power = ((AS_BITS[0] as number) >>> 23) - 127;
+  /* A little under a power of two it is that power as a float of half the length. */
+  if (power > -BIAS - 1 && (SCALES[power + 1 + BIAS] as number) * MANTISSA_VALUES > largest * 2)
+    power -= 1;
+  let exponent = Math.max(-BIAS - 1, power) + 1 + BIAS;
+  let scale = SCALES[exponent] as number;
   /* Rounding the largest channel up to 512 needs one more exponent, which the spec allows for. */
   if (Math.floor(largest / scale + 0.5) === MANTISSA_VALUES) {
     exponent += 1;

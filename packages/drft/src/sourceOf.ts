@@ -10,7 +10,8 @@ import type { DrftAsset } from './drftRead.ts';
 import type { DrftSource } from './drftWrite.ts';
 
 /** How it is written and not what is in it: whoever writes says so. */
-type HowWritten = 'texturesFirst' | 'quantise' | 'pack' | 'precision' | 'morphNormals';
+type HowWritten =
+  'texturesFirst' | 'quantise' | 'pack' | 'precision' | 'lightPrecision' | 'morphNormals';
 
 /** A file that was read, ready to be written again with one thing of it changed and all the rest kept. */
 export function sourceOf(asset: DrftAsset, changed: Partial<DrftSource> = {}): DrftSource {

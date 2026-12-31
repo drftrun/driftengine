@@ -5,7 +5,7 @@
  * strength or a tint waits a second and not minutes, and an unchanged level is not baked twice.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -13,6 +13,7 @@ import {
   type DrftSource,
   dataNamed,
   movedSince,
+  LIGHT_FINE,
   packChunk,
   readDrft,
   sourceOf,
@@ -37,6 +38,7 @@ import {
   unpackBefore,
   unpackParts,
 } from '@driftengine/light';
+import { packing } from '@driftengine/assets';
 import { bakeFile } from '../bake/bake.ts';
 import { cacheOf, keyOf, writeWhole } from '../cache.ts';
 import { decodePicture, readLight } from '../pictures.ts';
@@ -63,6 +65,8 @@ export interface LightGiven {
   readonly changed?: boolean;
   readonly reach?: number;
   readonly check?: boolean;
+  readonly exact?: boolean;
+  readonly smallest?: boolean;
 }
 
 /** `--lights` as it is written: a sky may name a picture, and places in the air may be listed. */
@@ -116,7 +120,14 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   const levelAt = path.join(folder, `${key}.drft`);
   const partsAt =
     told.parts === undefined ? path.join(folder, `${key}.parts`) : path.resolve(root, told.parts);
-  const graded =
+  if (
+    told.parts !== undefined &&
+    statSync(partsAt, { throwIfNoEntry: false })?.isDirectory() === true
+  )
+    throw new Refusal(`${told.parts} is a folder`, {
+      fix: `Name a file in it: --parts ${path.join(told.parts, 'level.parts')}`,
+    });
+  const wished =
     told.grade === undefined ? {} : (json(path.resolve(root, told.grade), told.grade) as Grade);
   /* One for each level, whatever is in it: what the next bake of it may begin from. */
   const beforeAt = path.join(
@@ -141,6 +152,7 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   } else say('  nothing it is made of has changed, so nothing is traced again');
   const parts = unpackParts(whole(partsAt));
   const level = readDrft(whole(levelAt));
+  const graded = ofThese(wished, parts.names);
   let pages;
   try {
     pages = grade(parts, graded);
@@ -157,7 +169,12 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
         lightPages: pages,
         ...(samples === null ? {} : { lightSamples: samples }),
       }),
-      pack: packChunk,
+      /* Rounded here and once: what was traced is kept to the bit, and so is a page in every file made of this one. */
+      lightPrecision: {
+        ...(told.exact === true ? {} : LIGHT_FINE),
+        isSmallest: told.smallest === true,
+      },
+      ...(told.smallest === true ? packing(level.meshes, {}, true) : { pack: packChunk }),
     }),
   );
   const file = path.resolve(
@@ -183,7 +200,25 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
     `${lit.file}: ${(bytes.length / 1e6).toFixed(1)} MB, ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} (${lit.pages.join(', ')}) at ` +
       `${lit.density.toFixed(1)} texels a metre, ${Math.round(lit.full * 100)}% full; ${lit.samples} places in the air; ${lit.seconds} s`,
   );
+  if (samples === null)
+    say(
+      '  no light is kept in the air, so whatever moves in this level gets none of it: leave out --samples none for some',
+    );
   return lit;
+}
+
+/** A grade with nothing in it of parts this light has not: one file may grade many rooms, and not every room has candles. */
+function ofThese(wished: Grade, names: readonly string[]): Grade {
+  const known = <T>(of: Readonly<Record<string, T>> | undefined): Readonly<Record<string, T>> =>
+    Object.fromEntries(Object.entries(of ?? {}).filter(([name]) => names.includes(name)));
+  const not = [
+    ...new Set([...Object.keys(wished.strength ?? {}), ...Object.keys(wished.tint ?? {})]),
+  ].filter((name) => !names.includes(name));
+  if (not.length > 0)
+    warn(
+      `the grade has ${not.map((name) => `"${name}"`).join(', ')}, and this light has ${names.join(', ')}`,
+    );
+  return { ...wished, strength: known(wished.strength), tint: known(wished.tint) };
 }
 
 const NUMBERS = 'driftengine light';

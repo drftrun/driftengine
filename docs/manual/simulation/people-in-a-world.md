@@ -232,6 +232,13 @@ It counts. `person.momentum.caught` is how often it had to, and `who` is the joi
 who walks and stands that is 0, so have a test read it: a number there is a leap further up that you can now
 go and find.
 
+### Rules that turn them faster than anybody turns
+
+Whoever plays wants to go the other way now, so rules turn somebody round in a fifth of a second, and both of their feet
+whirl under them. Give `turns: 540` in the options of `PersonBody`, in degrees a second: they are drawn on their way
+round while the game has them there already, and their feet step under them. Leave it out for somebody who aims with all
+of themselves, or bring their upper body round by itself.
+
 ## Finding it
 
 A clip can be right, and the slope, the rail and the blow each be right, and all of them together throw an
@@ -406,6 +413,9 @@ export const holds = (pose: Pose, share: number): void => grip.apply(pose, share
 
 An arm that somebody else has hold of comes along by where it is held, with `LedLimb`. A hand that rests on
 a hip or on somebody else is `BodyTouch`, in [A character's body](bodies.md).
+What somebody has on them is as solid as they are: a holster, a bag, a belt with pouches. `wornThings` makes boxes of
+them, each on its joint, as a mesh that goes into `bakeSolid` beside the body, and hands go round those as well.
+
 Of two people, show whoever is held first and whoever holds them after: a hand is laid on somebody where they are,
 and until they were shown that is where they were in the last picture.
 
@@ -467,6 +477,15 @@ lies there, of somebody who sits, kneels or is down on their heels.
 - **Ask first whether that hand holds something.** It is left where it is then.
 - Let `weight` come over a third of a second. What lies on a thing lets go of it before the arm begins to swing, or
   its fingers go through that on their way.
+
+### An arm from one pose into another
+
+Two poses blended joint by joint take a hand from a belly to a hip in a bow, and halfway it is in the body. `LimbBlend`
+goes by where the hand and the elbow are. Blend the two poses as ever, and then have it do the arm:
+`leftArm.blend(pose, folded, hanging, t)`.
+
+An arm that is all but straight says little of where its elbow points, so the least thing has it on the other side. Tell
+`LedLimb` or `OntoMark` with `fold` which way it goes, in the space of its upper bone, for as long as that is so.
 
 ### What your own solving has to know
 
@@ -931,7 +950,12 @@ their feet where they stand.
 - `off` is how far each hold is from its place, and `inside` how deep its hand and its forearm are, in metres. Have your
   build stop on a forearm that is deeper than a few centimetres: somebody small does not get round everybody.
 - `from` is the side the hand comes from, as the other one stands built, and `along` how far down the bone it lies.
+- `lands: [{ by: 0, joint: 'rightHand', at: 0.6 }]` says a blow: that hand is on them at that moment where it was in the
+  recording, two centimetres deep. Nobody else knows that it has to arrive, and drawn out of each other it does not.
+  `landed` is how far each is from there, and `NaN` for one that missed as it was recorded.
 - Two of one kind need a skeleton and a `BodyTouch` each.
+- The same movement fitted to forty pairs is nearly the same one forty times. `clipChanges(clip, fitted, rest)` keeps one
+  as what differs, in whole numbers, and `clipWithChanges` puts it together again: five of them for both people were 75 KB.
 
 In a game, show whoever is held first. For a hand on a thing, `handOn` finds once how it lies there out of the thing's
 own mesh, each finger shut until its skin touches, and answers with numbers to keep with the thing. Give `at` for

@@ -82,7 +82,12 @@ import {
   lightConeEye,
 } from '../../gpudriven/shadowCamera.ts';
 import { DRAW_INDIRECT_WORDS, PHASE_ONE, PHASE_TWO } from '../../gpudriven/compact.ts';
-import { BIN_DISPATCH_WORDS, BIN_GROUP_SIZE } from '../../gpudriven/materialBin.ts';
+import {
+  BIN_DISPATCH_WORDS,
+  BIN_GROUP_SIZE,
+  BIN_ROW_GROUPS,
+  binRows,
+} from '../../gpudriven/materialBin.ts';
 import { CLUSTER_INDEX_CAP } from '../../gpudriven/indirect.ts';
 import { FRUSTUM_FLOATS, frustumPlanes } from '../../gpudriven/frustum.ts';
 import { VIS_EMPTY } from '../../gpudriven/visbuffer.ts';
@@ -1739,11 +1744,19 @@ export class GpuDrivenPass implements PassDefinition {
   }
 
   private buildPipelines(device: GPUDevice, format: GPUTextureFormat, samples: number): void {
-    const compute = (label: string, code: string): GPUComputePipeline =>
+    const compute = (
+      label: string,
+      code: string,
+      constants?: Record<string, number>,
+    ): GPUComputePipeline =>
       device.createComputePipeline({
         label: `gpu-driven ${label}`,
         layout: 'auto',
-        compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' },
+        compute: {
+          module: device.createShaderModule({ label, code }),
+          entryPoint: 'main',
+          ...(constants === undefined ? {} : { constants }),
+        },
       });
 
     this.instancePipeline = compute('cull instances', CULL_INSTANCES_WGSL);
@@ -1756,7 +1769,9 @@ export class GpuDrivenPass implements PassDefinition {
     this.countPipeline = compute('bin count', MATERIAL_COUNT_WGSL);
     this.offsetsPipeline = compute('bin offsets', MATERIAL_OFFSETS_WGSL);
     this.scatterPipeline = compute('bin scatter', MATERIAL_SCATTER_WGSL);
-    this.shadePipeline = compute('shade', SHADE_MATERIAL_WGSL);
+    this.shadePipeline = compute('shade', SHADE_MATERIAL_WGSL, {
+      WEARS_LIGHT: this.baked.pages.length > 0 ? 1 : 0,
+    });
 
     const raster = device.createShaderModule({ label: 'visbuffer', code: VISBUFFER_RASTER_WGSL });
     this.rasterPipeline = device.createRenderPipeline({
@@ -3227,7 +3242,7 @@ export class GpuDrivenPass implements PassDefinition {
         });
         binning.setPipeline(this.countPipeline as GPUComputePipeline);
         binning.setBindGroup(0, this.countGroup as GPUBindGroup);
-        binning.dispatchWorkgroups(pixels);
+        binning.dispatchWorkgroups(Math.min(pixels, BIN_ROW_GROUPS), binRows(pixels));
         binning.setPipeline(this.offsetsPipeline as GPUComputePipeline);
         binning.setBindGroup(0, this.offsetsGroup as GPUBindGroup);
         binning.dispatchWorkgroups(1);
@@ -3251,7 +3266,7 @@ export class GpuDrivenPass implements PassDefinition {
         });
         shade.setPipeline(this.scatterPipeline as GPUComputePipeline);
         shade.setBindGroup(0, this.scatterGroup as GPUBindGroup);
-        shade.dispatchWorkgroups(pixels);
+        shade.dispatchWorkgroups(Math.min(pixels, BIN_ROW_GROUPS), binRows(pixels));
         shade.setPipeline(this.shadePipeline as GPUComputePipeline);
         shade.setBindGroup(0, this.shadeGroup as GPUBindGroup);
         for (let m = 0; m < this.jobGroups.length; m += 1) {

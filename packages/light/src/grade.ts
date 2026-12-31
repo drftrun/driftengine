@@ -4,7 +4,7 @@
  */
 import type { DrftLightPage, DrftLightSamples, LightKind } from '@driftengine/drft';
 import { packRgb9e5 } from '@driftengine/core';
-import { type Cells, KEPT } from './clean.ts';
+import { type Cells, KEPT, lay } from './clean.ts';
 import type { Box } from './packing.ts';
 import type { Colour } from './scene.ts';
 import { TILT } from './traceData.ts';
@@ -33,7 +33,7 @@ export interface LightParts {
   readonly air?: { readonly positions: Float32Array; readonly light: readonly Float32Array[] };
 }
 
-/** The most a page's own numbers can say: a direction is a byte, from -1 to 1. */
+/** How many times what a surface has its page may say, for what lies on it and faces the light. A direction is a byte, from -1 to 1. */
 const TOO_MUCH = 8;
 
 /** New pages out of what was traced, in about a second. */
@@ -87,6 +87,8 @@ export function grade(
     direction: new Uint8Array(width * height * 4).fill(128),
     holds: [...kinds],
   }));
+  /* As it is from `clean`, and as light that was traced before 4.35.0 is not. */
+  lay(cells.normals, sum);
   for (const { direction } of out) for (let i = 3; i < direction.length; i += 4) direction[i] = 255;
   const cosTilt = Math.cos(TILT);
   for (let i = 0; i < count; i++) {
@@ -125,12 +127,17 @@ export function grade(
       dy += n[1] * lean;
       dz += n[2] * lean;
       w = 1 - lean;
-      /* A lamp that only grazes a wall is brighter by many times on a stone that faces it. Told by a brighter page and a smaller number. */
-      const most = Math.min(TOO_MUCH, Math.max(1, Math.abs(dx), Math.abs(dy), Math.abs(dz)));
-      dx = Math.min(1, Math.max(-1, dx / most));
-      dy = Math.min(1, Math.max(-1, dy / most));
-      dz = Math.min(1, Math.max(-1, dz / most));
-      w /= most;
+      /*
+       * A lamp that only grazes a wall is brighter by many times on a stone that faces it. Told by a brighter page and a smaller number,
+       * and by so much brighter and no more: what goes over that is light with no direction. Cut off number by number instead, a slanted
+       * face kept two that nearly undid each other, its page said a hundred times what it has, and whatever small face shared the texel
+       * and looked elsewhere was a bright dot.
+       */
+      const most = Math.max(1, Math.abs(dx), Math.abs(dy), Math.abs(dz));
+      dx /= most;
+      dy /= most;
+      dz /= most;
+      w = w / most + Math.max(0, 1 / TOO_MUCH - 1 / most);
     }
     const d = page.direction;
     const bytes = [dx, dy, dz, w].map((x) => Math.round((x * 0.5 + 0.5) * 255)) as [

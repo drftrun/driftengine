@@ -57,7 +57,7 @@ export const motion = defineTask({
     'engine in place of a recording is the engine’s own movements, 59 of them, which nobody has a right to but you: --clip names some, and without it they all come.',
     'A plan: { "bodies": { "hero": "models/hero.glb" }, "out": "public/motion/{body}.drft", "clips": { "walk": { "recording": "walk.bvh", "loops": "find", "begins": "left" } } }.',
     'Of each clip: recording, clip, from, to, loops (true or "find"), atLeast, begins, mirrored, reversed, speed, travel ("out" or "kept"), turns, facing, rate, fit, gives, lets, except, afoot.',
-    'Of two together: "pairs": { "help": { "one": { … }, "two": { … }, "place": [0, 0.6, 180], "holds": [{ "by": 0, "hand": "right", "on": "leftUpperArm", "from": [1, 0, 0] }] } }. Both are drawn out of each other and each hold is on the skin, for every two of the bodies.',
+    'Of two together: "pairs": { "help": { "one": { … }, "two": { … }, "place": [0, 0.6, 180], "holds": [{ "by": 0, "hand": "right", "on": "leftUpperArm", "from": [1, 0, 0] }] } }. Both are drawn out of each other and each hold is on the skin, for every two of the bodies. A blow that has to land is said as "lands": [{ "by": 0, "joint": "rightHand", "at": 0.6 }].',
     'How far each goes at every moment and when its feet come down is written into the file as "takes", for secondsAt() and for the sound of steps.',
     'A clip that no body could do stops it, and so do two with a leg, a hand or an arm in each other. What is meant so is let by with "lets" and "except", which has the joints it is about.',
   ],

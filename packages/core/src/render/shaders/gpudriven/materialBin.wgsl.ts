@@ -21,6 +21,8 @@
  * GLSL original and nothing this can break by being wrong.
  */
 
+import { BIN_GROUP_SIZE, BIN_ROW_GROUPS } from '../../gpudriven/materialBin.ts';
+
 /** Shared declarations, so the three entry points cannot disagree about the layout. */
 const BIN_PREAMBLE = `
 const VIS_TRIANGLE_BITS: u32 = 7u;
@@ -44,8 +46,9 @@ export const MATERIAL_COUNT_WGSL = `${BIN_PREAMBLE}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (id.x >= settings[0]) { return; }
-  let packed = visibility[id.x];
+  let pixel = id.y * ${BIN_ROW_GROUPS * BIN_GROUP_SIZE}u + id.x;
+  if (pixel >= settings[0]) { return; }
+  let packed = visibility[pixel];
   if (packed == VIS_EMPTY) { return; }
   let cluster = packed >> VIS_TRIANGLE_BITS;
   if (cluster >= arrayLength(&materialOf)) { return; }
@@ -84,8 +87,9 @@ fn main() {
     running = running + held;
     /* Zero falls out of the division: an empty bin is zero groups with no special case. */
     let groups = (held + groupSize - 1u) / groupSize;
-    dispatches[material * 3u] = groups;
-    dispatches[material * 3u + 1u] = 1u;
+    /* In rows, where there are more than one direction takes: BIN_ROW_GROUPS. */
+    dispatches[material * 3u] = min(groups, ${BIN_ROW_GROUPS}u);
+    dispatches[material * 3u + 1u] = max(1u, (groups + ${BIN_ROW_GROUPS - 1}u) / ${BIN_ROW_GROUPS}u);
     dispatches[material * 3u + 2u] = 1u;
   }
 }
@@ -103,14 +107,15 @@ export const MATERIAL_SCATTER_WGSL = `${BIN_PREAMBLE}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (id.x >= settings[0]) { return; }
-  let packed = visibility[id.x];
+  let pixel = id.y * ${BIN_ROW_GROUPS * BIN_GROUP_SIZE}u + id.x;
+  if (pixel >= settings[0]) { return; }
+  let packed = visibility[pixel];
   if (packed == VIS_EMPTY) { return; }
   let cluster = packed >> VIS_TRIANGLE_BITS;
   if (cluster >= arrayLength(&materialOf)) { return; }
   let material = materialOf[cluster];
   if (material >= settings[1]) { return; }
   let at = atomicAdd(&cursors[material], 1u);
-  pixels[at] = id.x;
+  pixels[at] = pixel;
 }
 `;

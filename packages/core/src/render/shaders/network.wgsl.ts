@@ -30,59 +30,76 @@ export interface NetworkWgslOptions {
   readonly scalar: 'f32' | 'f16';
   /** The widest layer, which is the length of the function-scope arrays the layers pass through. */
   readonly width: number;
-  /** The most hidden layers a network may have here. */
+  /** The most hidden layers a network may have here: four at most. */
   readonly hidden: number;
+  /** The most values that go into one or come out of it: say no more than there are, see `networkWgsl`. */
+  readonly ends: number;
 }
 
 /**
  * The evaluator, as text.
  *
- * Defines `fn <name>Eval(first, inputs, hidden, widths, outputs, input) -> array<S, width>`:
+ * Defines `fn <name>Eval(first, inputs, hidden, widths, outputs, input) -> array<vec4<S>, ends / 4>`, four values to an
+ * element in and out:
  * `first` is where the network's weights start, `widths` its hidden widths, and `input` its first
  * `inputs` values. The including module defines `fn <name>Weight(index: u32) -> S`.
  *
  * **Every count is clamped to what the arrays hold.** A loader refuses a network wider or deeper
  * than this was instantiated for; the clamps are what keep a malformed one from indexing past a
  * function-scope array, which the language would otherwise clamp silently and differently.
+ *
+ * **One loop for every layer, over one array of four-wide elements, and not a loop for the hidden ones and another for the
+ * output over arrays of scalars that are copied.** That was refused by a phone: an Adreno 740 answered
+ * `CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN` for the fragment shader that has a program's network in it, and
+ * the glass of a whole scene was missing. **And no more goes in and out than there is**: with four groups of four where one
+ * was needed it was refused still, and with one it takes twice the networks that fragment has. What would make it wrong is a
+ * second copy of the inner loop, or `ends` said as the widest layer because that is at hand.
  */
 export function networkWgsl(options: NetworkWgslOptions): string {
-  const { name, scalar: s, width: w, hidden: h } = options;
+  const { name, scalar: s, width, hidden: h, ends } = options;
+  if (h > 4) throw new Error(`networkWgsl: ${h} hidden layers, and four are the most`);
+  const fours = Math.ceil(width / 4);
+  const outer = Math.ceil(ends / 4);
+  const w = fours * 4;
   return /* wgsl */ `
 fn ${name}Eval(
   first: u32,
   inputs: u32,
   hidden: u32,
-  widths: array<u32, ${h}>,
+  widths: vec4<u32>,
   outputs: u32,
-  input: array<${s}, ${w}>,
-) -> array<${s}, ${w}> {
-  var current = input;
-  var next: array<${s}, ${w}>;
+  input: array<vec4<${s}>, ${outer}>,
+) -> array<vec4<${s}>, ${outer}> {
+  /* What a layer reads and what it writes, turn and turn about. */
+  var cells: array<vec4<${s}>, ${fours * 2}>;
+  for (var i = 0u; i < ${outer}u; i = i + 1u) {
+    cells[i] = input[i];
+  }
+  var result: array<vec4<${s}>, ${outer}>;
   var at = first;
-  var previous = min(inputs, ${w}u);
+  var reads = 0u;
+  var previous = min(inputs, ${outer * 4}u);
   let layers = min(hidden, ${h}u);
-  for (var layer = 0u; layer < layers; layer = layer + 1u) {
-    let width = min(widths[layer], ${w}u);
+  for (var layer = 0u; layer <= layers; layer = layer + 1u) {
+    let isLast = layer == layers;
+    let writes = ${fours}u - reads;
+    let width = select(min(widths[min(layer, 3u)], ${w}u), min(outputs, ${outer * 4}u), isLast);
     for (var o = 0u; o < width; o = o + 1u) {
       var total = ${s}(0.0);
       for (var i = 0u; i < previous; i = i + 1u) {
-        total = total + current[i] * ${name}Weight(at + o * previous + i);
+        total = total + cells[reads + i / 4u][i % 4u] * ${name}Weight(at + o * previous + i);
       }
+      total = total + ${name}Weight(at + width * previous + o);
       /* Rectified linear on hidden layers and nothing on the output, as inference.ts insists. */
-      next[o] = max(total + ${name}Weight(at + width * previous + o), ${s}(0.0));
+      if (isLast) {
+        result[o / 4u][o % 4u] = total;
+      } else {
+        cells[writes + o / 4u][o % 4u] = max(total, ${s}(0.0));
+      }
     }
     at = at + previous * width + width;
     previous = width;
-    current = next;
-  }
-  var result: array<${s}, ${w}>;
-  let count = min(outputs, ${w}u);
-  for (var o = 0u; o < count; o = o + 1u) {
-    var total = ${s}(0.0);
-    for (var i = 0u; i < previous; i = i + 1u) {
-      total = total + current[i] * ${name}Weight(at + o * previous + i);
-    }
-    result[o] = total + ${name}Weight(at + count * previous + o);
+    reads = writes;
   }
   return result;
 }
@@ -215,23 +232,23 @@ export function networkParityWgsl(scalar: 'f32' | 'f16'): string {
 fn parityWeight(index: u32) -> ${scalar} {
   return weights[index];
 }
-${networkWgsl({ name: 'parity', scalar, width: w, hidden: NETWORK_PARITY_HIDDEN })}
+${networkWgsl({ name: 'parity', scalar, width: w, hidden: NETWORK_PARITY_HIDDEN, ends: w })}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let count = arrayLength(&cases) / ${NETWORK_CASE_WORDS}u;
   if (id.x >= count) { return; }
   let at = id.x * ${NETWORK_CASE_WORDS}u;
-  var widths: array<u32, ${NETWORK_PARITY_HIDDEN}>;
+  var widths: vec4<u32>;
   for (var layer = 0u; layer < ${NETWORK_PARITY_HIDDEN}u; layer = layer + 1u) {
     widths[layer] = cases[at + 4u + layer];
   }
-  var input: array<${scalar}, ${w}>;
+  var input: array<vec4<${scalar}>, ${w / 4}>;
   for (var i = 0u; i < ${w}u; i = i + 1u) {
-    input[i] = ${scalar}(inputs[id.x * ${w}u + i]);
+    input[i / 4u][i % 4u] = ${scalar}(inputs[id.x * ${w}u + i]);
   }
   let result = parityEval(cases[at], cases[at + 1u], cases[at + 2u], widths, cases[at + 3u], input);
   for (var o = 0u; o < ${w}u; o = o + 1u) {
-    outputs[id.x * ${w}u + o] = f32(result[o]);
+    outputs[id.x * ${w}u + o] = f32(result[o / 4u][o % 4u]);
   }
 }
 `;

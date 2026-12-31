@@ -395,11 +395,12 @@ describe('somebody who goes over a flight of stairs', () => {
   const evenly = (z: number): number => Math.max(0, Math.min(TOP, (from(z) / DEEP + 0.5) * HIGH));
 
   it.each([
-    ['at sixty pictures a second', (): (() => number) => () => 1 / 60],
-    ['at pictures as uneven as on a screen', (): (() => number) => unevenPictures(45)],
+    ['at sixty pictures a second', (): (() => number) => () => 1 / 60, 20],
+    /* Two pictures of 45 thousandths have a toe four centimetres in the stone. */
+    ['at pictures as uneven as on a screen', (): (() => number) => unevenPictures(45), 42],
   ])(
     'HAS NO TOE IN A RISER, NO FOOT THAT GOES ALONG A TREAD AND NO JOINT THAT IS ELSEWHERE IN THE NEXT PICTURE, %s',
-    (_, pictures) => {
+    (_, pictures, sinks) => {
       const speed = 0.8;
       for (const begins of [0, 0.25, 0.5, 0.75]) {
         const skeleton = new Skeleton(SKELETON_JOINTS, rig.inverseBind);
@@ -412,7 +413,8 @@ describe('somebody who goes over a flight of stairs', () => {
         /* It was: a toe 130 millimetres in the stone, a foot along a tread at 3.8 metres a second, and all of them up by 94 in one picture for a shin that touched an edge. A toe that leans on the riser as it is picked up is three centimetres in it. */
         const watch = new FigureWatch(SKELETON_JOINTS, PERSON_PARTS, rest, {
           ground,
-          lets: { leaps: 65, sinks: 35, shakes: 6 },
+          /* A shin leapt by 57 millimetres as its foot was taken up from behind, off a leg that was out straight. */
+          lets: { leaps: 40, sinks, shakes: 6 },
         });
         const told = createPlaced(createPose(JOINTS.length));
         const next = pictures();

@@ -200,7 +200,8 @@ async function sourcesFrom(src: string, file: string): Promise<Source[]> {
         found.push({
           name: fn,
           stage: stageOf(fn),
-          glsl: (build as (o: Record<string, boolean>) => string)(options),
+          /* What only this side of it can do: a permutation of everything it makes, and so none of its own. */
+          glsl: (build as (o: Record<string, boolean>) => string)({ ...options, fours: true }),
           variant: variantKey(options),
         });
       }

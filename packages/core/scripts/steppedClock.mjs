@@ -16,7 +16,12 @@
  *     await page.eval('__driftengineClock.run(45, 45, true)'); // about a second, in pictures as uneven as on a real screen
  */
 
-export function steppedClockScript({ startWhen = 'true', seed = 1 } = {}) {
+/*
+ * `standsFrom`: an expression that is asked once, before anything of the page has run. Where it is true the clock stands at nought from there on, and what
+ * the page does before its first picture takes no time either. Where it is not, the clock is the page's own until `startWhen`, and how many pictures it has
+ * drawn by then is a picture more or less each time: right for a page whose loading screen needs time to pass, and for no other.
+ */
+export function steppedClockScript({ startWhen = 'true', seed = 1, standsFrom = 'false' } = {}) {
   return `(() => {
   const realRaf = window.requestAnimationFrame.bind(window);
   const realNow = performance.now.bind(performance);
@@ -62,10 +67,10 @@ export function steppedClockScript({ startWhen = 'true', seed = 1 } = {}) {
   };
   window.__driftengineClock = clock;
   const ready = () => { try { return Boolean(${startWhen}); } catch { return false; } };
-  const take = () => {
+  const take = (from) => {
     clock.taken = true;
-    /* On from the real clock: a page that has kept a time would otherwise see it run backwards. */
-    began = now = realNow();
+    /* On from the real clock, but for a page that has not begun: one that has kept a time would otherwise see it run backwards. */
+    began = now = from;
     date = realDate();
     performance.now = () => now;
     Date.now = () => Math.round(date + now - began);
@@ -94,7 +99,8 @@ export function steppedClockScript({ startWhen = 'true', seed = 1 } = {}) {
     };
     realRaf(pump);
   };
-  const watch = () => { if (ready()) take(); else realRaf(watch); };
-  realRaf(watch);
+  const watch = () => { if (ready()) take(realNow()); else realRaf(watch); };
+  if (${standsFrom}) take(0);
+  else realRaf(watch);
 })();`;
 }

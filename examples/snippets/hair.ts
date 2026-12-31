@@ -3,6 +3,7 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's hair chapter.
  */
+import { createBounds } from '@driftengine/core';
 import type { MeshData, RendererApi } from '@driftengine/core';
 import { Hair, HairCards, hairShell, moveShell, withHairDepth } from '@driftengine/hair';
 import type { HairLocks, HairMotion, HairSolids } from '@driftengine/hair';
@@ -28,6 +29,7 @@ export function fullHead(renderer: RendererApi, wisps: HairLocks) {
   const { motion } = hair;
   const shade = hairShell(wisps, [0, 0, 0], motion.guides);
   const caster = renderer.createMesh(shade, { dynamic: true });
+  const box = createBounds();
   return {
     hair,
     caster,
@@ -35,8 +37,9 @@ export function fullHead(renderer: RendererApi, wisps: HairLocks) {
     step(head: Float32Array, dtSec: number, solids: HairSolids): void {
       hair.move(head, dtSec, solids);
       if (!motion.hasMoved) return;
-      moveShell(shade, wisps, motion, motion.guides);
-      renderer.updateMesh(caster, shade.positions, shade.normals);
+      moveShell(shade, wisps, motion, motion.guides, box);
+      /* In shadow maps alone, which ask for no normals; and where it is was found on the way. */
+      renderer.updateMesh(caster, shade.positions, undefined, box);
     },
   };
 }

@@ -223,24 +223,20 @@ ${networkWgsl({
   scalar: 'f32',
   width: DECODE_NETWORK_WIDTH,
   hidden: DECODE_NETWORK_HIDDEN_LAYERS,
+  ends: Math.max(DECODE_NETWORK_INPUTS, DECODE_NETWORK_OUTPUTS),
 })}
 fn decodeNetwork(network: u32, input: vec4<f32>) -> vec4<f32> {
   let slot = min(network, ${DECODE_NETWORK_CAPACITY - 1}u) * 2u;
   let header = decodeNodes.networks[slot];
   let widths = decodeNodes.networks[slot + 1u];
-  var values: array<f32, ${DECODE_NETWORK_WIDTH}>;
-  for (var i = 0u; i < 4u; i = i + 1u) {
-    values[i] = input[i];
-  }
-  let result = decodeNetEval(
+  return decodeNetEval(
     header.x,
     min(header.y, ${DECODE_NETWORK_INPUTS}u),
     header.w,
-    array<u32, ${DECODE_NETWORK_HIDDEN_LAYERS}>(widths.x, widths.y),
+    widths,
     min(header.z, ${DECODE_NETWORK_OUTPUTS}u),
-    values,
-  );
-  return vec4<f32>(result[0], result[1], result[2], result[3]);
+    array<vec4<f32>, 1>(input),
+  )[0];
 }
 
 /* One whole level of a lattice-addressed latent: bilinear by hand, exactly as decodeCpu does it. */

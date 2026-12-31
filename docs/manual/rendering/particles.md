@@ -250,7 +250,8 @@ export function stepFlipbook(particles: ParticleInstances): void {
 }
 ```
 
-The `'sprite'` material draws an image, unlit, multiplied by each particle's colour and opacity.
+The `'sprite'` material draws an image, unlit, multiplied by each particle's colour and opacity. It ignores fog unless
+`fog: true`, as a mote does.
 `texture` is a surface texture of your own, and `cells` divides it into a flipbook of columns and
 rows, counted across then down from the top-left; each particle's `frames` value names its cell,
 and with `blendCells` its fraction blends toward the next. A pool leaves `frames` at zero, so step

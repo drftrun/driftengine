@@ -1,3 +1,4 @@
+import type { LostPicture } from '../../pictureCheck.ts';
 import { createResolvedLiquid, resolveLiquid } from '../../liquid.ts';
 import { vertexPackingOf } from '../../vertexPacking.ts';
 import { createFallingNumbers, createShelter, type Precipitation } from '../../falling.ts';
@@ -1777,6 +1778,12 @@ export class WebGPURenderer implements RendererApi {
   readonly reversedDepth = REVERSED_DEPTH;
   /** See `RendererApi.imageFault`. Never asked here: no device has been found at fault on this backend. */
   readonly imageFault = '';
+  /** See the WebGL2 half. Nothing is asked here, for the same reason. */
+  checkPictures(): Promise<readonly LostPicture[]> {
+    return Promise.resolve([]);
+  }
+  /** Never told: see `checkPictures`. */
+  onPictureLost(_listener: (lost: LostPicture) => void): void {}
   /** Which backend is drawing. See `Renderer.backend` for why this is asked rather than guessed. */
   readonly backend: RenderBackend = 'webgpu';
 
@@ -11061,7 +11068,12 @@ export class WebGPURenderer implements RendererApi {
    * cheap on this backend — positions and normals in buffers of their own — is a layout chosen at
    * creation. See `GpuMesh.update`.
    */
-  updateMesh(mesh: GpuMesh, positions: Float32Array, normals?: Float32Array): void {
+  updateMesh(
+    mesh: GpuMesh,
+    positions: Float32Array,
+    normals?: Float32Array,
+    bounds?: Bounds,
+  ): void {
     if (mesh.update === null) {
       throw new Error(
         'this mesh was not created with { dynamic: true }, so its positions share one buffer with ' +
@@ -11104,7 +11116,7 @@ export class WebGPURenderer implements RendererApi {
       staged.staging = motion.staging;
       staged.previous = previous;
     }
-    mesh.update(this.surface.device, positions, normals, staged);
+    mesh.update(this.surface.device, positions, normals, staged, bounds);
   }
 
   /** The pipeline every point skin poses with, made at the first one. See `pointSkinPass.ts`. */
@@ -13869,7 +13881,8 @@ export class WebGPURenderer implements RendererApi {
     const shelter = layer === 'shelter';
     if (shelter && !this.quality.directionalShadows) return false;
     let view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
-    if (view === null || !this.sunPasses.wants(layer)) return false;
+    const asks = view === null ? 'left' : this.sunPasses.asks(layer);
+    if (view === null || asks === 'left') return false;
     /*
      * Bracketed here and closed in `endShadowPass`, as WebGL2 does: the two have to attribute the
      * same passes to the same slot or their numbers cannot be compared. **After the refusal above**,
@@ -13931,7 +13944,10 @@ export class WebGPURenderer implements RendererApi {
         depthStoreOp: 'store',
       },
     });
-    return true;
+    if (asks === 'drawn') return true;
+    /* Opened and closed with nobody in it: see `sunPasses.ts`. */
+    this.endShadowPass();
+    return false;
   }
 
   /** Submit everything that casts into the layer `beginShadowPass` opened. */
@@ -19921,20 +19937,12 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * Told when the drawing context comes back — which, on this backend, it does not.
+   * Told when a new renderer can be made on this canvas, once this one was lost: see the WebGL2 half, which says it for both.
    *
-   * **A device is not restored, it is replaced.** WebGL2 has a `webglcontextrestored` event
-   * and `renderer.ts` reports it while saying plainly that it rebuilds nothing, because every
-   * resource field there is `readonly` and set in the constructor. WebGPU does not even offer
-   * the event: recovering means requesting a new device and building a new renderer on it,
-   * which is a decision for whatever owns the canvas.
-   *
-   * So this registers a listener that will not fire, and that is the honest shape rather than
-   * an omission — the alternative is a missing method, which throws and takes the frame with
-   * it. A consumer wanting to survive a reset listens to `onContextLost` and remounts.
+   * **A device is not restored, it is replaced**, and WebGPU has no event for when it can be. So the card is asked for until there is one, which after a driver was reset takes a second or two.
    */
-  onContextRestored(_listener: () => void): void {
-    /* Deliberately never called; see above. */
+  onContextRestored(listener: () => void): void {
+    this.surface.onReplaceable(listener);
   }
 
   /* -- Insets ------------------------------------------------------------------------- */

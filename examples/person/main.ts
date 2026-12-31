@@ -98,11 +98,17 @@ const PACE = 0.8;
 /** How many rounds of both feet are over, and how far one goes. */
 let gone = 0;
 let goes = 1;
+/** Where they were, and when they were put back to the beginning. */
+let lately = -1;
+let begunAt = -1;
 
 function walk(now: number, dt: number): void {
   const { rig, person, model } = walks as Person;
   const far = LONG + 1.6;
   const z = ((now * PACE) % far) - 0.8;
+  /* At the end of their way they begin again at its other end: nobody walked there. */
+  if (z < lately) begunAt = now;
+  lately = z;
   const y = evenly(z);
   put(model, STAIRS_X, y, z - LONG / 2, 0);
   // #region walk
@@ -287,7 +293,7 @@ if (import.meta.env.DEV)
     ready: () => true,
     acts: { stairs: { seconds: 5 } },
     figures: () => [
-      figure('walks', walks as Person, onStairs),
+      { ...figure('walks', walks as Person, onStairs), isCut: () => begunAt === shown },
       figure('stands', stands as Person, onSlope),
     ],
     camera: (view) => (toolView = view),

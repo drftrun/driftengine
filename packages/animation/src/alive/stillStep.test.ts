@@ -76,3 +76,24 @@ describe('a leg that is bent', () => {
     expect(ahead(pose)).toBeGreaterThan(0.08);
   });
 });
+
+it('A FOOT THAT GOES A LONG WAY UNDER A BODY THAT STANDS COMES DOWN TO THE FLOOR, and is not on it in the next picture', () => {
+  /*
+   * Asked anew in each picture how long it takes over what was left to go along the ground, which was sooner and sooner nothing, it was put down from its highest at once: 32 millimetres, and its heel 54 off the way
+   * it was going.
+   */
+  for (const far of [0.15, 0.25, 0.34, 0.45]) {
+    const step = new StillStep();
+    step.begin(-far, 0, 0);
+    const high = [0];
+    let isDown = false;
+    for (let f = 0; f < 60 && !isDown; f += 1) {
+      isDown = step.step({ x: 0, z: 0, round: 0, far: 0.1 }, 1 / 60);
+      high.push(isDown ? 0 : step.high);
+    }
+    expect(isDown).toBe(true);
+    expect(Math.max(...high)).toBeGreaterThan(0.03);
+    const falls = high.slice(1).map((y, i) => high[i]! - y);
+    expect(Math.max(...falls)).toBeLessThan(0.02);
+  }
+});

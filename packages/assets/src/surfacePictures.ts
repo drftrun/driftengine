@@ -34,6 +34,9 @@ export type PictureRenderer = Pick<
 > & {
   readonly compressedFormats: readonly CompressedTextureFormat[];
   onOutOfMemory?(listener: () => void): void;
+  onPictureLost?(
+    listener: (lost: { readonly texture: object; readonly isPutBack: boolean }) => void,
+  ): void;
 };
 
 /** The budget, and what loads, packs and measures for it. */
@@ -93,6 +96,9 @@ interface Held extends SurfacePicture {
 const QUICK_SIDE = 128;
 const whole = (side: number): number => Math.max(4, Math.round(side / 4) * 4);
 
+/** What a picture has whose numbers on the card are no longer its own: no halving there is, so that it is made again. */
+const SPOILED = 98;
+
 /** All the pictures of a game, loaded a few at a time, packed, and kept within one budget. */
 export class SurfacePictures {
   private readonly held = new Map<
@@ -127,6 +133,12 @@ export class SurfacePictures {
     this.fetch = fetcher ?? ((url, init) => globalThis.fetch(url, init));
     /* The card had no more to give: half of what there is now is what there is for them from here on. */
     renderer.onOutOfMemory?.(() => this.setBudget(Math.min(this.room, this.bytes) / 2));
+    /* The card had something else in one of them than was put there. What it was made of is kept, packed as it came, so it is made once more. */
+    renderer.onPictureLost?.(({ texture, isPutBack }) => {
+      if (isPutBack) return;
+      for (const { it } of this.held.values()) if (it.texture === texture) it.has = SPOILED;
+      this.plan();
+    });
   }
 
   /** What they all take on the card. */

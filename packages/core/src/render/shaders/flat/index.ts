@@ -624,6 +624,8 @@ export interface FlatShaderOptions {
    * the full budget, which is the better picture and the one the device can afford.
    */
   readonly maxLights?: number;
+  /** Whether the sun's map is read four texels at a time, which GLSL ES 3.00 cannot: for what WebGPU's shaders are made from. */
+  readonly fours?: boolean;
   /** How many rectangular emitters this build declares room for. `MAX_AREA_LIGHTS` when absent. */
   readonly maxAreaLights?: number;
 }
@@ -788,6 +790,7 @@ export function flatFrag(options: FlatShaderOptions): string {
       ENVIRONMENT_PROBE: options.environmentProbe,
       NIGHT_EMISSIVE: options.nightEmissive,
       DIRECTIONAL_SHADOWS: options.directionalShadows,
+      FOURS: options.fours === true,
     },
     'flat',
   );

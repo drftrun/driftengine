@@ -127,7 +127,9 @@ import type {
 import type { Vec3 } from '../../../math/color.ts';
 import type { LocalExposureOptions } from '../../shaders/localExposure.ts';
 import { clamp } from '../../../math/scalar.ts';
-import { attachContextLoss } from '../../contextLoss.ts';
+import { attachContextLoss, forgetContext } from '../../contextLoss.ts';
+import { PictureCheck } from '../../pictureCheck.ts';
+import type { LostPicture } from '../../pictureCheck.ts';
 import { clampForPart, spillsShow, webgl2RendererName } from '../../gpuCapability.ts';
 import { WEBGL2_KEPT, qualityStep, sayKept } from '../../liveQuality.ts';
 import type { QualityField } from '../../liveQuality.ts';
@@ -1132,8 +1134,8 @@ export class WebGL2Renderer implements RendererApi {
    * (0x8CDD) against a context that no longer existed.
    *
    * `isContextLost()` is the authority and is cheap. The flag is kept because it is what
-   * `onContextLost` listeners fire from, and it holds across the gap until
-   * `webglcontextrestored` clears it.
+   * `onContextLost` listeners fire from, and because it stays: a context that comes back is an
+   * empty one, on which nothing this renderer holds exists.
    */
   get contextLost(): boolean {
     return this.contextLostFlag || this.gl.isContextLost();
@@ -1941,9 +1943,12 @@ export class WebGL2Renderer implements RendererApi {
    * What is wrong with how this device reads surface pictures, and what is done about it, or `''` where it reads them as they
    * are: one line to show beside `rendererName` in a report. **Asked by `createRenderer`**, before the renderer is made, so one
    * made by hand has asked nothing and says `''`; and of the pictures of surfaces alone, not of sprites or an interface's.
+   * **It may change while the game runs**: a picture that is on the card and no longer what was put there is said here as well. See `checkPictures`.
    * Always `''` on WebGPU, where no device has been found at fault. See `imageWays.ts`.
    */
   imageFault = '';
+  private imageFaultAtFirst = '';
+  private lostPictures = 0;
   /**
    * What to clear depth to, for the convention this context was actually granted.
    *
@@ -2800,13 +2805,10 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /**
-   * Told when the drawing context comes back. See `attachContextLoss`.
+   * Told when a new renderer can be made on this canvas, once this one was lost: `onContextLost` says when that was.
    *
-   * **This does not rebuild anything, and cannot:** every resource field on this class is
-   * `readonly` and set in the constructor, which is the same reason a quality change is
-   * construction-time. A listener that wants to draw again has to take the page through a
-   * reload. It is here so the moment is visible in a trace rather than silent, and so the
-   * promise `preventDefault` makes has somebody on the other end of it.
+   * **This one draws nothing again.** A context that comes back is an empty one, and a WebGPU device never does; there it is told once the card can be had again. So a listener lets this
+   * renderer go and makes another with `createRenderer` on the same canvas, and hands it everything a second time. `keepRenderer` is that, for a game that builds its picture in one function.
    */
   onContextRestored(listener: () => void): void {
     this.contextRestoredListeners.push(listener);
@@ -3519,7 +3521,7 @@ export class WebGL2Renderer implements RendererApi {
     const { way, fault } = await check();
     const renderer = new WebGL2Renderer(canvas, quality);
     imagesGo(renderer.gl, way);
-    renderer.imageFault = fault;
+    renderer.imageFault = renderer.imageFaultAtFirst = fault;
     if (fault !== '') console.warn(`WebGL2: ${fault}.`);
     return renderer;
   }
@@ -3601,6 +3603,15 @@ export class WebGL2Renderer implements RendererApi {
     this.gl = gl;
     hearContext(gl);
     this.memory = countContext(gl);
+    this.pictures = new PictureCheck(gl);
+    this.pictures.onLost(({ kind, width, height, isPutBack }) => {
+      this.lostPictures += 1;
+      const says =
+        `the graphics card had other numbers in ${this.lostPictures === 1 ? 'a stored picture' : `${this.lostPictures} stored pictures`} than were put there, the last a ${kind} of ${width} by ${height}, ` +
+        (isPutBack ? 'which was put there again' : 'and what it was made of is gone');
+      this.imageFault = this.imageFaultAtFirst === '' ? says : `${this.imageFaultAtFirst}; ${says}`;
+      console.warn(`WebGL2: ${says}.`);
+    });
     listenCompiled(gl, this.compiled);
     holdsScene(gl, this.overPage);
     this.canvas = canvas;
@@ -3619,11 +3630,18 @@ export class WebGL2Renderer implements RendererApi {
       canvas,
       () => {
         this.contextLostFlag = true;
+        forgetContext(gl);
         for (const listener of this.contextLostListeners) listener();
       },
       () => {
-        this.contextLostFlag = false;
-        for (const listener of this.contextRestoredListeners) listener();
+        /* Not this one's: it came back empty. See `contextLoss.ts`. Asked first, since whoever is told lets this renderer go. */
+        const isHeard = this.contextRestoredListeners.length > 0;
+        for (const listener of [...this.contextRestoredListeners]) listener();
+        if (!isHeard)
+          console.error(
+            '[driftengine] the browser took the drawing context away and gave it back empty, so this renderer draws nothing any more: ' +
+              'build a new one on the same canvas with `createRenderer`, in a listener of `onContextRestored`, or have `keepRenderer` do both.',
+          );
       },
     );
     /*
@@ -4206,6 +4224,7 @@ export class WebGL2Renderer implements RendererApi {
     if (!this.contextLost) this.skinScatter?.dispose();
     if (!this.contextLost) this.motionPass.dispose(gl);
     this.detachContextLoss();
+    if (!this.contextLost) this.pictures.dispose();
     this.contextLostListeners.length = 0;
     this.contextRestoredListeners.length = 0;
 
@@ -4415,10 +4434,10 @@ export class WebGL2Renderer implements RendererApi {
    * The VAO is left alone: an attribute pointer describes where a buffer's data *is*, and the
    * buffer is the same buffer. Rebinding here would cost a state change for nothing.
    */
-  updateMesh(mesh: Mesh, positions: Float32Array, normals?: Float32Array): void {
+  updateMesh(mesh: Mesh, positions: Float32Array, normals?: Float32Array, bounds?: Bounds): void {
     this.releaseRun();
     if (!this.contextLost) this.keepPositionsBefore(mesh);
-    mesh.update(this.gl, positions, normals);
+    mesh.update(this.gl, positions, normals, bounds);
   }
 
   /** The program and feedback object every point skin poses with, made at the first one. */
@@ -4564,7 +4583,32 @@ export class WebGL2Renderer implements RendererApi {
    */
   createSurfaceTexture(source: SurfaceSource, options: SurfaceTextureOptions = {}): SurfaceTexture {
     this.releaseRun();
-    return new SurfaceTexture(this.gl, source, options, this.compressedFormats);
+    return this.watched(new SurfaceTexture(this.gl, source, options, this.compressedFormats));
+  }
+
+  /** Whether what was put on the card stays what it was. See `pictureCheck.ts`. */
+  private readonly pictures: PictureCheck;
+  private watched(texture: SurfaceTexture): SurfaceTexture {
+    this.pictures.watch(texture);
+    return texture;
+  }
+
+  /**
+   * Ask the card whether every picture and every page of light on it is still what was put there, and get those that are not. **It goes on by itself as well**, one picture every half a
+   * second and all of them when the page was away: this is for a game that wants to know now, and for a report. A picture is drawn meanwhile, or no answer comes.
+   *
+   * WebGL2's alone, where a phone was seen to lose single stones of a floor. On WebGPU nothing is asked and the answer is none.
+   */
+  checkPictures(): Promise<readonly LostPicture[]> {
+    return this.contextLost ? Promise.resolve([]) : this.pictures.all();
+  }
+
+  /**
+   * Told of each picture that was not what it had been. Where `isPutBack` it is right again, from what it was made of; where not, that is gone, and whoever made it makes it anew:
+   * `updateSurfaceTexture`, or another in its place.
+   */
+  onPictureLost(listener: (lost: LostPicture) => void): void {
+    this.pictures.onLost(listener);
   }
 
   private compressedCache: readonly CompressedTextureFormat[] | null = null;
@@ -4594,13 +4638,15 @@ export class WebGL2Renderer implements RendererApi {
     options: SurfaceTextureOptions = {},
   ): SurfaceTexture {
     this.releaseRun();
-    return new SurfaceTexture(this.gl, sources, options, this.compressedFormats);
+    return this.watched(new SurfaceTexture(this.gl, sources, options, this.compressedFormats));
   }
 
   /** A baked lightmap page, as a `lightmapModel` material's `modelMap`. See `RendererApi`. */
   createLightmap(page: LightmapPage): SurfaceTexture {
     this.releaseRun();
-    return new SurfaceTexture(this.gl, lightmapTexels(page), { wrap: 'clamp', mipmap: false });
+    return this.watched(
+      new SurfaceTexture(this.gl, lightmapTexels(page), { wrap: 'clamp', mipmap: false }),
+    );
   }
 
   /**
@@ -8691,7 +8737,11 @@ export class WebGL2Renderer implements RendererApi {
   beginShadowPass(lightViewProj: ReadonlyMat4, layer: SunShadowLayer = 'static'): boolean {
     this.releaseRun();
     const sun = this.contextLost ? null : this.sunShadows;
-    if (sun === null || (layer === 'static-peel' && !sun.hasPeel) || !this.sunPasses.wants(layer)) {
+    const asks =
+      sun === null || (layer === 'static-peel' && !sun.hasPeel)
+        ? 'left'
+        : this.sunPasses.asks(layer);
+    if (sun === null || asks === 'left') {
       this.shadowPassActive = false;
       this.activeSunLayer = null;
       return false;
@@ -8782,7 +8832,10 @@ export class WebGL2Renderer implements RendererApi {
     gl.useProgram(this.depthCutoutProgram);
     this.uploadWind(this.depthCutoutUniforms, this.frameWind);
     gl.useProgram(this.depthProgram);
-    return true;
+    if (asks === 'drawn') return true;
+    /* Opened and closed with nobody in it: see `sunPasses.ts`. */
+    this.endShadowPass();
+    return false;
   }
 
   /**
@@ -10705,6 +10758,8 @@ export class WebGL2Renderer implements RendererApi {
   beginFrame(clearColor: Vec3): void {
     this.releaseRun();
     if (this.contextLost) return;
+    // platform: browser default — when a stored picture is asked after next goes by the page's clock, and nothing in the picture does
+    this.pictures.step(performance.now());
     /* A frame that threw on its way has no end, and is over all the same. */
     this.inFrame = false;
     /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */

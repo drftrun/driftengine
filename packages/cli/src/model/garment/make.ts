@@ -10,6 +10,7 @@
 import type { WornCloth } from '@driftengine/assets';
 import type { DrftSkin, MeshData } from '@driftengine/drft';
 import { measured } from './body.ts';
+import type { Measured } from './body.ts';
 import { farFrom } from '@driftengine/animation';
 import type { PersonJoints } from '@driftengine/animation';
 import { besides, cutBy, rimsOf, sheetOf } from './cut.ts';
@@ -198,6 +199,7 @@ export function garmentOn(
       least,
       (v) => Math.max(room, least[v]!) + flare * smooth(isBelow[v]! / Math.max(long, 0.1)),
       keepsTo,
+      kind === 'trousers' ? legsOf(sheet, who) : undefined,
     );
   }
   const beside = besides(sheet);
@@ -211,6 +213,21 @@ export function garmentOn(
     below: Float32Array.from(isBelow),
     ...(cloth === undefined ? {} : { cloth }),
   };
+}
+
+/** Which leg each corner of trousers goes with, and where the middle between the two is. */
+function legsOf({ held }: Sheet, { limbs, thighs }: Measured) {
+  const middle = (thighs[0][0] + thighs[1][0]) / 2;
+  const side = held.map((own) => {
+    const [left, right] = limbs.map(({ leg }) => {
+      let sum = 0;
+      for (const [j, w] of own) if (leg[j]) sum += w;
+      return sum;
+    }) as [number, number];
+    if (Math.abs(left - right) < 0.1) return 0;
+    return Math.sign(thighs[left > right ? 0 : 1][0] - middle);
+  });
+  return { side, middle };
 }
 
 const mixed = (all: readonly ReadonlyMap<number, number>[]): Map<number, number> => {

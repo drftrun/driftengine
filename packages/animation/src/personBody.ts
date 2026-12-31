@@ -29,6 +29,7 @@ import type { DollStates, Ragdoll } from '@driftengine/core';
 import { ArmReach } from './alive/armReach.ts';
 import { CalmHands } from './alive/calmHands.ts';
 import { Momentum } from './alive/momentum.ts';
+import { OwnPace } from './alive/ownPace.ts';
 import { FreeArm } from './alive/freeArm.ts';
 import { HandTurn } from './alive/handTurn.ts';
 import type { Pinch } from './alive/pinch.ts';
@@ -104,6 +105,11 @@ export interface PersonBodyOptions {
    * How sudden what they are told may be before it is a leap, and they come round to it: see `Momentum`. 3 unless said, which no blow is over; 1 for somebody who only walks and runs, and it finds more; 0 is not at all.
    */
   readonly leaps?: number;
+  /**
+   * How fast they are drawn turning at most, in degrees a second, where a game turns them faster: they are drawn on their way round while the game has them there already, and their feet step under it. 540 is somebody
+   * who is in a hurry. As the game has them unless said: see `OwnPace`.
+   */
+  readonly turns?: number;
   /** Their eyes, where those are joints. */
   readonly eyes?: Omit<EyesOptions, 'seed'>;
   /** What hangs from them: a ponytail, the ends of a belt. What it lies on is their own body where there is a skin. */
@@ -203,6 +209,8 @@ export class PersonBody {
   private sent = 0;
   /** Which side each knee was on when its foot was sent somewhere last. */
   /** Which way each knee goes, as its thigh has it. */
+  private readonly pace: OwnPace | null;
+  private readonly turned = new Float32Array(16);
   private readonly folds: Readonly<Record<'leftFoot' | 'rightFoot', Float64Array>>;
   private readonly lacking = {
     leftFoot: { tooFar: 0, tooNear: 0 },
@@ -282,6 +290,7 @@ export class PersonBody {
       doll,
       states,
       solid,
+      turns,
     } = options;
     const { joints } = skeleton;
     this.body = new CharacterBody(skeleton, {
@@ -352,6 +361,7 @@ export class PersonBody {
       jointOf(joints, person[side].shin),
       jointOf(joints, person[side].foot),
     ];
+    this.pace = turns === undefined ? null : new OwnPace(joints, turns);
     this.legs = { leftFoot: leg('left'), rightFoot: leg('right') };
     standIn(joints, rest);
     this.folds = {
@@ -495,18 +505,22 @@ export class PersonBody {
   }
 
   /** All of it, and the skeleton left as they are drawn. `model` is where they stand, as a matrix of one size every way, which they are drawn with. */
-  show(model: ArrayLike<number>, dtSec: number, now: PersonNow): void {
+  show(inGame: ArrayLike<number>, dtSec: number, now: PersonNow): void {
     const { pose, body, told, standing } = this;
     this.size = Math.sqrt(
-      (model[0] as number) ** 2 + (model[1] as number) ** 2 + (model[2] as number) ** 2,
+      (inGame[0] as number) ** 2 + (inGame[1] as number) ** 2 + (inGame[2] as number) ** 2,
     );
-    this.drawn.set(model);
+    this.drawn.set(inGame);
     if (body.state === 'down') {
       /* All of them is as they lie. Up again nothing is where it was. */
       this.isNew = true;
-      body.show(model, dtSec);
+      body.show(inGame, dtSec);
       return;
     }
+    /* From here on they are where they are drawn, which is where the game has them but for how far round they have come. */
+    if (this.isNew) this.pace?.forget();
+    this.pace?.step(inGame, dtSec, this.turned);
+    const model = this.pace === null ? inGame : this.turned;
     const {
       stands,
       ground,
@@ -597,12 +611,14 @@ export class PersonBody {
     this.hangNow.wind = now.wind ?? STILL;
     for (let i = 0; i < this.tails.length; i += 1)
       (this.tails[i] as HangingChain).step(pose, model, dtSec, this.hangNow);
-    body.show(model, dtSec);
+    this.pace?.apply(pose);
+    body.show(inGame, dtSec);
   }
 
   /** Nothing of where they were is left. */
   private settle(): void {
     this.isNew = false;
+    this.pace?.forget();
     this.holding.forget();
     this.carry.forget();
     this.feet.settle();

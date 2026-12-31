@@ -56,7 +56,7 @@ function shader(candidate: Candidate): string {
           scalar: s,
           shape: { inputs: candidate.inputs, hidden: candidate.hidden, outputs: OUTPUTS },
         })
-      : networkWgsl({ name: 'net', scalar: s, width: WIDTH, hidden: DEPTH });
+      : networkWgsl({ name: 'net', scalar: s, width: WIDTH, hidden: DEPTH, ends: WIDTH });
   /* The fixed form reads its features straight into its own array, with a constant count: staging
      them through the variable form's wide array first puts them back in memory the compiler cannot
      keep in registers, which is the cost the fixed form exists to remove. */
@@ -67,13 +67,11 @@ function shader(candidate: Candidate): string {
     input[i] = ${s}(features[p * ${candidate.inputs}u + i]);
   }
   let out = netEval(input);`
-      : `var input: array<${s}, ${WIDTH}>;
+      : `var input: array<vec4<${s}>, ${WIDTH / 4}>;
   for (var i = 0u; i < shape.inputs; i = i + 1u) {
-    input[i] = ${s}(features[p * shape.inputs + i]);
+    input[i / 4u][i % 4u] = ${s}(features[p * shape.inputs + i]);
   }
-  let w = shape.widths[0];
-  let widths = array<u32, ${DEPTH}>(w.x, w.y, w.z, w.w);
-  let out = netEval(0u, shape.inputs, shape.hidden, widths, shape.outputs, input);`;
+  let out = netEval(0u, shape.inputs, shape.hidden, shape.widths[0], shape.outputs, input)[0];`;
   return /* wgsl */ `
 ${s === 'f16' ? 'enable f16;' : ''}
 struct Shape {

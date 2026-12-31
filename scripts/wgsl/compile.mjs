@@ -11,6 +11,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -89,7 +90,7 @@ export async function compileToWgsl(glsl, stage, label = 'shader') {
         .trim();
       throw new Error(`${label}: naga refused the SPIR-V. ${stderr}`);
     }
-    const wgsl = wholeRemainders(readFileSync(out, 'utf8'), label);
+    const wgsl = tablesOnce(wholeRemainders(readFileSync(out, 'utf8'), label));
     return { wgsl: withCentroids(wgsl, source, stage), bindings };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -115,6 +116,47 @@ export function wholeRemainders(wgsl, label = 'shader') {
       `${label}: a remainder is written in a way wholeRemainders does not know: ${left[0].trim()}`,
     );
   return whole;
+}
+
+/**
+ * The WGSL with every table of numbers written down once, outside of the functions that read it.
+ *
+ * naga writes `OFFSETS[i]` of a constant table as a variable of the function, filled with all of the table and then read once, wherever it is read: in a
+ * loop over twelve places round a shadow that is twelve times twelve writes a pixel and a lamp. A desktop's compiler sees through it. A phone's puts such a
+ * variable in memory, and a fifth of its frame went into filling it again. The same table is one, whatever functions read it, and is called by what is in it, so
+ * that the many forms of a shader still have their lines in common.
+ *
+ * A private variable and not a constant, since not every browser lets a constant table be read at a place that is worked out. A table that has anything in it
+ * but numbers is left as it is.
+ */
+export function tablesOnce(wgsl) {
+  const tables = new Map();
+  const parts = wgsl.split(/(?=^(?:@\w+(?:\([^)]*\))? *\n?)*fn )/m).map((part) => {
+    const mine = [];
+    let text = part;
+    for (const [declared, name, type] of part.matchAll(
+      /^ *var (indexable\w*): (array<[^;]+>);\n/gm,
+    )) {
+      const filled = [...part.matchAll(new RegExp(`^ *${name} = ([^;]*);\\n`, 'gm'))];
+      const [line, value] = filled[0] ?? [];
+      if (
+        filled.length !== 1 ||
+        !/^array<[^(]*>\((?:[-+\d.efiu, ()]|vec[234]<[fiu]32>)*\)$/.test(value)
+      )
+        continue;
+      const table = `table_${createHash('sha1').update(value).digest('hex').slice(0, 8)}`;
+      if (!tables.has(table)) {
+        tables.set(table, value);
+        mine.push(`var<private> ${table}: ${type} = ${value};\n\n`);
+      }
+      text = text
+        .replace(declared, '')
+        .replace(line, '')
+        .replace(new RegExp(`\\b${name}\\[`, 'g'), `${table}[`);
+    }
+    return mine.join('') + text;
+  });
+  return parts.join('');
 }
 
 /**

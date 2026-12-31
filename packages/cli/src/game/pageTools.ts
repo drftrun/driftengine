@@ -18,10 +18,15 @@ const page = globalThis as unknown as {
 
 let watches = new Map<string, FigureWatch>();
 let lets: Record<string, number> = {};
+/** From when on whoever says nothing of it is taken to hold still, in seconds of the watch, and how long that has gone on. */
+let stillFrom: number | null = null;
+let watched = 0;
 
 const figures = (): readonly ToolFigure[] => page.__driftengineGame?.figures?.() ?? [];
 
 function seen(_frame: number, seconds: number): void {
+  watched += seconds;
+  const isStill = stillFrom !== null && watched >= stillFrom;
   for (const figure of figures()) {
     let watch = watches.get(figure.name);
     if (watch === undefined) {
@@ -41,10 +46,13 @@ function seen(_frame: number, seconds: number): void {
       watches.set(figure.name, watch);
     }
     const told = figure.told?.();
+    const aims = figure.aims?.();
     watch.see(figure.pose() as never, figure.at(), seconds, {
       stands: figure.stands?.() ?? true,
+      isStill: figure.isStill?.() ?? isStill,
       isCut: figure.isCut?.() ?? false,
       ...(told === undefined ? {} : { told: told as never }),
+      ...(aims === undefined ? {} : { aims }),
     });
   }
 }
@@ -74,11 +82,17 @@ function jointAt(figure: ToolFigure, joint: number): [number, number, number] {
 }
 
 const tools = {
-  /** Begin to watch everybody, letting by what is said. */
-  watch(let_: Record<string, number>): void {
+  /** Begin to watch everybody, letting by what is said, and from when on they hold still where they are to. */
+  watch(let_: Record<string, number>, still: number | null = null): void {
     lets = let_;
+    stillFrom = still;
+    watched = 0;
     watches = new Map();
     if (page.__driftengineClock !== undefined) page.__driftengineClock.after = seen;
+  },
+  /** From now on they may move again. */
+  moves(): void {
+    stillFrom = null;
   },
   /** What was found of each, and that somebody was seen at all. */
   found(): {
@@ -90,13 +104,16 @@ const tools = {
     return [...watches].map(([name, watch]) => ({
       name,
       pictures: watch.pictures,
-      found: watch.found().map(({ kind, name: joint, much, seconds, says }) => ({
-        kind,
-        joint,
-        much,
-        seconds,
-        says,
-      })),
+      /* A game that has an engine from before `causes` has every joint told by itself. */
+      found: (typeof watch.causes === 'function' ? watch.causes() : watch.found()).map(
+        ({ kind, name: joint, much, seconds, says }) => ({
+          kind,
+          joint,
+          much,
+          seconds,
+          says,
+        }),
+      ),
     }));
   },
   /** Where somebody's joint is, and which way they face, for a picture of it. */

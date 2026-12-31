@@ -14,6 +14,7 @@ import { centre, inWorld, spot, standAt } from './alive/bodyPlace.ts';
 import type { JointRef } from './alive/standing.ts';
 import { jointOf, places as standing, standIn } from './alive/standing.ts';
 import { PlaceWatch, allowed } from './alive/watchPlaces.ts';
+import { STIRS, StirWatch } from './alive/watchStirs.ts';
 import { TurnWatch } from './alive/watchTurns.ts';
 import type { Pose } from './pose.ts';
 
@@ -97,8 +98,6 @@ export function unevenPictures(hz: number, seed = 7): () => number {
 const [STILL_MM, MOVES_MM] = [0.02, 0.6];
 /** So many pictures of a joint's that stand still between two that move are a pattern and no chance: a share of those in which it moves, and at the least. */
 const [SHARE, LEAST] = [0.12, 6];
-/** How much farther a joint of somebody who holds still goes in a sixtieth of a second than in the one before, in millimetres. */
-const STIRS = 1.5;
 /** What stands still for so many pictures in a row rests. */
 const RESTS = 5;
 
@@ -301,38 +300,6 @@ export function checkShown(
       `${called(0)}: they are to hold still from ${holds.from} s on, and it is played for ${seconds} s`,
     );
   return [...worst.values()].sort((a, b) => b.past - a.past);
-}
-
-/** By how much farther each joint goes in a sixtieth of a second than it did in the picture before, in millimetres: how suddenly it goes at another speed, which is the same number at any rate. */
-class StirWatch {
-  readonly by: Float64Array;
-  private readonly was: Float64Array;
-  private readonly fast: Float64Array;
-  private seen = 0;
-
-  constructor(joints: number) {
-    this.by = new Float64Array(joints);
-    this.was = new Float64Array(joints * 3);
-    this.fast = new Float64Array(joints * 3);
-  }
-  see(now: Float64Array, dt: number): void {
-    if (!(dt > 0)) return;
-    const { by, was, fast } = this;
-    for (let j = 0; j < by.length; j += 1) {
-      let far = 0;
-      for (let c = j * 3; c < j * 3 + 3; c += 1) {
-        const goes = ((now[c] as number) - (was[c] as number)) / dt;
-        far += (goes - (fast[c] as number)) ** 2;
-        fast[c] = goes;
-        was[c] = now[c] as number;
-      }
-      by[j] = this.seen > 1 ? (Math.sqrt(far) * 1000) / 60 : 0;
-    }
-    this.seen += 1;
-  }
-  clear(): void {
-    this.seen = 0;
-  }
 }
 
 /** Of each joint in how many pictures it stood still that came between two in which it moved, and in how many it moved. */

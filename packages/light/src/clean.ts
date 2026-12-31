@@ -277,8 +277,23 @@ export function clean(cells: Cells, light: Float32Array, rounds?: number): Float
     }
     for (let k = 0; k < KEPT; k++) here[to + k] = here[to + k]! / many;
   }
-  meet(seams, here);
+  meet(seams, cells.normals, here);
   return here;
+}
+
+/**
+ * Every slope laid back into the plane of its own surface. It says how the light changes as a surface leans, so it lies in it, and as a
+ * way in space it stands out of the next one once it has gone over an edge. Left like that it undid the light of the surface it stood
+ * out of, whose page then had to say it many times as bright: bright dots on bevelled stones.
+ */
+export function lay(normals: Float32Array, here: Float32Array, count = here.length / KEPT): void {
+  for (let i = 0; i < count; i++) {
+    const a = i * KEPT + 4;
+    const n = i * 3;
+    const out =
+      here[a]! * normals[n]! + here[a + 1]! * normals[n + 1]! + here[a + 2]! * normals[n + 2]!;
+    for (let c = 0; c < 3; c++) here[a + c] = here[a + c]! - normals[n + c]! * out;
+  }
 }
 
 /**
@@ -353,6 +368,7 @@ function smooth(
       }
     }
     for (let k = 0; k < moved.length; k++) here[k] = here[k]! + moved[k]!;
+    lay(normals, here, count);
   }
 }
 
@@ -401,9 +417,9 @@ function averaged(count: number, links: Int32Array, list: Float32Array): Float32
 }
 
 /** Bring both sides of every edge to one light: each place in turn, by the least change that does it, until they all hold. */
-function meet({ cells, weights }: Seams, here: Float32Array): void {
+function meet({ cells, weights }: Seams, normals: Float32Array, here: Float32Array): void {
   const count = cells.length / 8;
-  for (let round = 0; round < 12; round++)
+  for (let round = 0; round < 12; round++) {
     for (let s = 0; s < count; s++) {
       const at = s * 8;
       let size = 0;
@@ -420,6 +436,8 @@ function meet({ cells, weights }: Seams, here: Float32Array): void {
               here[cells[at + k]! * KEPT + c]! - by * weights[at + k]!;
       }
     }
+    lay(normals, here);
+  }
   /* Light is never less than none. */
   for (let i = 0; i < here.length; i += KEPT)
     for (let c = 0; c < 4; c++) if (here[i + c]! < 0) here[i + c] = 0;

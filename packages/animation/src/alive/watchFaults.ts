@@ -17,6 +17,8 @@ export type FaultKind =
   | 'shakes'
   /** Turning otherwise than a picture ago, more than what it was given does, in degrees. */
   | 'jerks'
+  /** Going at another speed than a picture ago while they hold still, in millimetres a sixtieth of a second. */
+  | 'stirs'
   /** On the ground and going along it, in millimetres a second, and neither coming down nor leaving. */
   | 'slides'
   /** The hips lower on one foot than on the other, or one foot farther out than the other, step after step, in millimetres. */
@@ -32,6 +34,9 @@ export type FaultKind =
   | 'drops'
   /** Where a limb is sent, out of its reach: too far for it out straight or too near for it folded, in millimetres. */
   | 'misses'
+  /** What they aim, beside what it is aimed at as a shot leaves it, and while it is held there and nothing moves, in degrees. */
+  | 'strays'
+  | 'points'
   /** A limb in the rest of them, in millimetres. */
   | 'inside'
   /** Not a number, in what the watch was told. */
@@ -46,6 +51,8 @@ export interface FigureFound {
   readonly seconds: number;
   /** For how many pictures it was so, without those that were over before they counted. */
   readonly pictures: number;
+  /** Of `causes`: what hangs from that joint and went wrong with it at the same moment, the worst first. */
+  readonly hangs?: readonly string[];
   readonly says: string;
 }
 /** A fault in the picture it is seen in: see `WatchOptions.onFault`. The same object each time, written to again. */
@@ -69,6 +76,7 @@ const LASTS: Readonly<Record<FaultKind, number>> = {
   races: 0,
   shakes: 0,
   jerks: 0,
+  stirs: 0,
   slides: 0.045,
   limps: 0,
   crosses: 0,
@@ -77,6 +85,8 @@ const LASTS: Readonly<Record<FaultKind, number>> = {
   past: 0.045,
   drops: 0,
   misses: 0.045,
+  strays: 0,
+  points: 0.25,
   inside: 0.045,
   lost: 0,
 };
@@ -85,6 +95,7 @@ const UNIT: Readonly<Record<FaultKind, string>> = {
   races: 'm/s',
   shakes: 'mm there and back between pictures',
   jerks: 'degrees off the way it was turning',
+  stirs: 'mm a sixtieth of a second more or less than a picture ago, while they hold still',
   slides: 'mm/s along the ground it stands on',
   limps: 'mm otherwise on one foot than on the other',
   crosses: 'mm over on the side of the other foot while it carries them',
@@ -93,6 +104,8 @@ const UNIT: Readonly<Record<FaultKind, string>> = {
   past: 'degrees past where it goes',
   drops: 'mm beside the hand that has it',
   misses: 'mm out of its reach',
+  strays: 'degrees beside what it is aimed at, as a shot leaves it',
+  points: 'degrees beside what it is held on',
   inside: 'mm inside of them',
   lost: 'is not a number',
 };
@@ -100,6 +113,7 @@ const UNIT: Readonly<Record<FaultKind, string>> = {
 interface Fault {
   readonly kind: FaultKind;
   readonly name: string;
+  readonly joint: number;
   much: number;
   seconds: number;
   pictures: number;
@@ -109,6 +123,30 @@ interface Fault {
   run: number;
   runMuch: number;
   runSeconds: number;
+}
+
+/** What a joint hands on to all that hangs from it. */
+const GOES_ON: ReadonlySet<FaultKind> = new Set(['leaps', 'races', 'shakes', 'stirs']);
+/** Two that are at their worst as near as this to each other, in seconds, are of one moment. */
+const ONE_MOMENT = 0.05;
+const isWith = (one: Fault, other: Fault): boolean =>
+  Math.abs(one.seconds - other.seconds) <= ONE_MOMENT;
+
+const worstFirst =
+  (lets: Readonly<Record<FaultKind, number>>) =>
+  (a: FigureFound, b: FigureFound): number =>
+    b.much / Math.max(lets[b.kind], 1) - a.much / Math.max(lets[a.kind], 1);
+
+const amountOf = ({ kind, much }: Fault): string =>
+  much >= 100 || kind === 'slides' ? much.toFixed(0) : much.toFixed(1);
+
+function tellOf(one: Fault): FigureFound {
+  const { kind, name, much, seconds, pictures } = one;
+  const says =
+    kind === 'lost'
+      ? `"${name}" ${UNIT.lost} at ${seconds.toFixed(2)} s`
+      : `"${name}" ${kind}: ${amountOf(one)} ${UNIT[kind]} at ${seconds.toFixed(2)} s, in ${pictures} picture${pictures === 1 ? '' : 's'}`;
+  return { kind, name, much, seconds, pictures, says };
 }
 
 /** The faults of one body, as they are said picture by picture. */
@@ -154,6 +192,7 @@ export class Faults {
       one = {
         kind,
         name,
+        joint,
         much: 0,
         seconds: 0,
         pictures: 0,
@@ -194,19 +233,65 @@ export class Faults {
     this.tells(heard);
   }
 
-  /** Everything that was wrong so far, the worst first beside what is let by. */
+  /** Everything that was wrong so far, each joint by itself, the worst first beside what is let by. */
   found(lets: Readonly<Record<FaultKind, number>>): readonly FigureFound[] {
-    return [...this.all.values()]
-      .filter(({ pictures }) => pictures > 0)
-      .map(({ kind, name, much, seconds, pictures }) => {
-        const told = much >= 100 || kind === 'slides' ? much.toFixed(0) : much.toFixed(1);
-        const says =
-          kind === 'lost'
-            ? `"${name}" ${UNIT.lost} at ${seconds.toFixed(2)} s`
-            : `"${name}" ${kind}: ${told} ${UNIT[kind]} at ${seconds.toFixed(2)} s, in ${pictures} picture${pictures === 1 ? '' : 's'}`;
-        return { kind, name, much, seconds, pictures, says };
+    return this.kept().map(tellOf).sort(worstFirst(lets));
+  }
+
+  /**
+   * The same with each fault told once, by the joint that made it so: the one that turned, or the highest that went. `parents` is what each joint hangs from.
+   *
+   * An arm that turns takes its hand and every finger along, and the farthest goes the farthest: told each by itself, that was fourteen lines with the arm in none of them.
+   */
+  causes(
+    lets: Readonly<Record<FaultKind, number>>,
+    parents: readonly number[],
+  ): readonly FigureFound[] {
+    const all = this.kept();
+    const at = (joint: number, kind: FaultKind, one: Fault): Fault | undefined =>
+      all.find((it) => it.joint === joint && it.kind === kind && isWith(it, one));
+    const causeOf = (one: Fault): Fault => {
+      if (!GOES_ON.has(one.kind)) return one;
+      let highest = one;
+      let went: Fault | undefined;
+      for (let j = one.joint; j >= 0; j = parents[j] ?? -1) {
+        const turned = at(j, 'jerks', one);
+        if (turned !== undefined) return turned;
+        highest = at(j, one.kind, one) ?? highest;
+        /* Where it is suddenly somewhere else it was fast as well. */
+        if (one.kind === 'races') went = at(j, 'leaps', one) ?? went;
+      }
+      return went ?? highest;
+    };
+    const under = new Map<Fault, Fault[]>();
+    for (const one of all) {
+      const cause = causeOf(one);
+      const mine = under.get(cause) ?? [];
+      if (cause !== one) mine.push(one);
+      under.set(cause, mine);
+    }
+    return [...under]
+      .map(([one, along]) => {
+        const told = tellOf(one);
+        /* The worst of them by how far past what is let by, for a hand that leaps and is fast at that is one hand. */
+        const [most] = along.sort((a, b) => b.much / lets[b.kind] - a.much / lets[a.kind]);
+        if (most === undefined) return told;
+        const hangs = [...new Set(along.map(({ name }) => name))].filter((it) => it !== one.name);
+        const takes =
+          hangs.length === 0
+            ? `and so it ${most.kind}`
+            : `and ${hangs.length} that hang${hangs.length === 1 ? 's' : ''} from it`;
+        return {
+          ...told,
+          hangs,
+          says: `${told.says}, ${takes}, "${most.name}" the most: ${amountOf(most)} ${most.kind === one.kind ? UNIT[most.kind].split(' ')[0] : UNIT[most.kind]}`,
+        };
       })
-      .sort((a, b) => b.much / Math.max(lets[b.kind], 1) - a.much / Math.max(lets[a.kind], 1));
+      .sort(worstFirst(lets));
+  }
+
+  private kept(): Fault[] {
+    return [...this.all.values()].filter(({ pictures }) => pictures > 0);
   }
 
   clear(): void {

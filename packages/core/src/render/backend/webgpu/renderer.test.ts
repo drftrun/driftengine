@@ -1,3 +1,4 @@
+import { boundsOfBox, createBounds } from '../../../math/bounds.ts';
 import { hearDevice } from '../../compiledSince.ts';
 import { THERE_FOR_FRAMES } from '../../skippedDraws.ts';
 import { DEPTH_FORMAT, REVERSED_DEPTH } from '../../depthConvention.ts';
@@ -4730,6 +4731,31 @@ describe('a dynamic mesh', () => {
       expect(aside, 'every mesh’s positions copied aside before the rewrite').toBe(8);
       expect(staged, 'and its new ones copied in').toBe(8);
     }
+  });
+
+  it('IS CULLED BY THE BOX THAT IS SAID WITH ITS NEW POSITIONS, and by one that is measured where none is', () => {
+    const renderer = freshRenderer(stubSurface(), resolveRenderQuality({}));
+    const mesh = renderer.createMesh(
+      {
+        positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+        colors: new Float32Array(9).fill(1),
+        emissive: new Float32Array(3),
+        indices: new Uint32Array([0, 1, 2]),
+      } as never,
+      { dynamic: true },
+    );
+    const positions = new Float32Array([5, 0, 0, 6, 0, 0, 5, 1, 0]);
+    renderer.updateMesh(mesh, positions);
+    expect(Array.from(mesh.bounds.max)).toEqual([6, 1, 0]);
+    renderer.updateMesh(
+      mesh,
+      positions,
+      undefined,
+      boundsOfBox(4, -1, -1, 7, 2, 1, createBounds()),
+    );
+    expect(Array.from(mesh.bounds.min)).toEqual([4, -1, -1]);
+    expect(Array.from(mesh.bounds.max)).toEqual([7, 2, 1]);
   });
 
   it('IS KEYED APART FROM ITS STATIC TWIN, AND ITS PIPELINES READ FOUR BUFFERS', () => {

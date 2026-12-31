@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import { attachContextLoss } from './contextLoss.ts';
+import { WebGL2Renderer } from './backend/webgl2/renderer.ts';
+import { attachContextLoss, forgetContext } from './contextLoss.ts';
+import { setViewport, viewportOf } from './glViewport.ts';
+import { countContext } from './heldMemory.ts';
+import { recordingGl } from './rendererHarness.ts';
 
 /** A canvas that only records what was subscribed to, so a test can fire it by hand. */
 function fakeCanvas(): {
@@ -78,4 +82,50 @@ test('the restore listener does not preventDefault', () => {
 
   listeners.get('webglcontextrestored')?.({ preventDefault: () => prevented++ });
   expect(prevented).toBe(0);
+});
+
+test('A RENDERER WHOSE CONTEXT WAS LOST STAYS LOST when an empty one comes back, and says that another has to be made', () => {
+  const { canvas: bare } = recordingGl();
+  const { canvas: hears, listeners } = fakeCanvas();
+  const canvas = Object.assign(bare, { addEventListener: hears.addEventListener });
+  const renderer = new WebGL2Renderer(canvas as unknown as HTMLCanvasElement);
+  const said: unknown[] = [];
+  const { error } = console;
+  console.error = (line: unknown): void => void said.push(line);
+  try {
+    expect(renderer.contextLost).toBe(false);
+    listeners.get('webglcontextlost')?.({ preventDefault: () => {} });
+    listeners.get('webglcontextrestored')?.({ preventDefault: () => {} });
+    expect(renderer.contextLost).toBe(true);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/draws nothing any more.*createRenderer/);
+    /* Whoever listens is told, and has no need to be told in the console as well. */
+    let told = 0;
+    renderer.onContextRestored(() => (told += 1));
+    listeners.get('webglcontextrestored')?.({ preventDefault: () => {} });
+    expect([told, said.length]).toEqual([1, 1]);
+  } finally {
+    console.error = error;
+  }
+});
+
+test('NOTHING OF A LOST CONTEXT IS REMEMBERED, and what was on it is deleted without a word', () => {
+  const [old, fresh] = [{}, {}] as WebGLTexture[];
+  const deleted: unknown[] = [];
+  const gl = {
+    viewport: () => {},
+    deleteTexture: (texture: unknown) => void deleted.push(texture),
+    isTexture: (texture: unknown) => texture === fresh,
+  } as unknown as WebGL2RenderingContext;
+  const memory = countContext(gl);
+  memory.took(old as object, 'textures', 1000);
+  setViewport(gl, 0, 0, 640, 480);
+  forgetContext(gl);
+  expect([...viewportOf(gl)]).toEqual([0, 0, 1, 1]);
+  expect(memory.read().total).toBe(0);
+  memory.took(fresh as object, 'textures', 200);
+  gl.deleteTexture(old!);
+  expect([deleted, memory.read().total]).toEqual([[], 200]);
+  gl.deleteTexture(fresh!);
+  expect([deleted, memory.read().total]).toEqual([[fresh], 0]);
 });

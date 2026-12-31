@@ -17,6 +17,7 @@ import type { Skeleton } from '../skeleton.ts';
 import { quat } from 'gl-matrix';
 import type { ArmReach } from './armReach.ts';
 import { smooth } from './footing.ts';
+import { kneePole } from './kneePole.ts';
 import type { JointRef } from './standing.ts';
 import { jointOf } from './standing.ts';
 
@@ -29,6 +30,11 @@ export type MarkLimb =
       readonly mid: JointRef;
       readonly tip: JointRef;
       readonly limits?: JointLimits;
+      /**
+       * Which way it folds, told in its first bone: for an elbow what is behind the upper arm, for a knee what is ahead of the thigh. **While it is all but straight nothing in it says so**: where its middle is then is
+       * a hair to one side or the other, and folded by that an arm turned over about its own length from one picture to the next. With this it is asked of the bone, and of where the middle is only as far as it is bent (`kneePole`).
+       */
+      readonly fold?: ArrayLike<number>;
     };
 /** What is brought over, how far at the most, and how long before and after it lands. */
 export type MarkOptions = MarkLimb & {
@@ -55,6 +61,7 @@ export class OntoMark {
   private readonly tip: number;
   private readonly arm: ArmReach | null;
   private readonly limits: JointLimits | undefined;
+  private readonly fold: ArrayLike<number> | undefined;
   private readonly most: number;
   private readonly takes: number;
   private readonly goes: number;
@@ -82,6 +89,7 @@ export class OntoMark {
       this.mid = jointOf(joints, options.mid);
       this.tip = jointOf(joints, options.tip);
       this.limits = options.limits;
+      this.fold = options.fold;
     }
   }
 
@@ -124,6 +132,7 @@ export class OntoMark {
     }
     if (share <= 0) return 0;
     const isBent = readTwoBone(skeleton, root, mid, tip, goal, pole);
+    if (this.fold !== undefined) kneePole(skeleton, root, mid, tip, this.fold, pole);
     for (let c = 0; c < 3; c += 1) goal[c] = (goal[c] as number) + (off[c] as number) * share;
     if (this.arm !== null) {
       WITH.pole = isBent ? pole : undefined;

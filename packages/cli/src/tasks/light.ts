@@ -18,6 +18,8 @@ export const light = defineTask({
     '    "sky": { "above": [0.4, 0.5, 0.7], "below": [0.2, 0.2, 0.2] },',
     '    "lamps": [{ "x": 2, "y": 2.4, "z": 1, "r": 3, "g": 2, "b": 1, "radius": 8, "sourceRadius": 0.05, "group": "candles" }],',
     '    "meshes": { "floor*": { "density": 2 }, "curtain": { "role": "around" } } }',
+    '  Lamps out of another program with a very large radius want "falloff": "inverseSquare" beside those, or none of them fades.',
+    '  Places in the air of your own, in a shaft or on a stair: "samples": { "at": [[2, 1.6, 4], [2, 4.6, 4]] }.',
     'What was traced is kept. A new --grade makes new pages of it in a second.',
   ],
   options: {
@@ -66,7 +68,7 @@ export const light = defineTask({
     },
     parts: {
       kind: 'text',
-      about: 'Where to keep what was traced, instead of in node_modules/.cache',
+      about: 'Where to keep what was traced, instead of in node_modules/.cache: a file',
     },
     changed: {
       kind: 'flag',
@@ -80,6 +82,15 @@ export const light = defineTask({
     },
     threads: { kind: 'number', least: 0, about: 'Threads to trace on: all but one where left out' },
     seed: { kind: 'number', about: 'Another number gives other noise' },
+    exact: {
+      kind: 'flag',
+      about:
+        'Keep the pages to the last bit: half as large again, for half a hundredth of the light nobody sees',
+    },
+    smallest: {
+      kind: 'flag',
+      about: 'Pack all of it once more, for a file that is downloaded. For engines from 4.35.0',
+    },
     check: {
       kind: 'flag',
       about:

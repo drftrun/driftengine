@@ -26,13 +26,70 @@ export function biggest(sheet: Sheet): Sheet {
   return cutBy(kept, field);
 }
 
-/** Off the skin by its room, and drawn smooth, never nearer than some of that. */
+/** Nearer to the skin than this no cloth is laid, and so much of what is between two parts of a body stays free, in metres. */
+const LIES = 0.0022;
+const APART = 0.001;
+
+/**
+ * How far each corner may go out before it meets the cloth that comes the other way, in metres: half of what is free before it.
+ *
+ * Between two legs there is less than twice the room of a wide pair of trousers, and an arm lies as near to a side. Lifted by all of its room, the cloth of each went through that of the other, and what is seen there is the
+ * wrong side of it: a light spot at the fork, with a dark one over it.
+ */
+function freeBefore(
+  { positions: p, indices }: Sheet,
+  out: ArrayLike<number>,
+  most: number,
+): Float64Array {
+  const free = new Float64Array(p.length / 3).fill(Infinity);
+  const at = (v: number): V => [p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!];
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [at(indices[i]!), at(indices[i + 1]!), at(indices[i + 2]!)];
+    const [e, f] = [less(b, a), less(c, a)];
+    const face = cross(e, f);
+    const reach = 2 * most + Math.max(Math.hypot(...e), Math.hypot(...f));
+    for (let v = 0; v < free.length; v += 1) {
+      const from = at(v);
+      const s = less(from, a);
+      if (Math.abs(s[0]) > reach || Math.abs(s[1]) > reach || Math.abs(s[2]) > reach) continue;
+      const way: V = [out[v * 3]!, out[v * 3 + 1]!, out[v * 3 + 2]!];
+      const towards = dot(way, face);
+      /* Only what looks back at it: its own side is no obstacle. */
+      if (towards > -1e-12) continue;
+      const far = -dot(s, face) / towards;
+      if (far < 1e-5 || far > 2 * most) continue;
+      const q = cross(s, way);
+      const u = -dot(f, q) / towards;
+      const w = dot(e, q) / towards;
+      if (u < -0.05 || w < -0.05 || u + w > 1.05) continue;
+      free[v] = Math.min(free[v]!, far);
+    }
+  }
+  return free.map((far) => Math.max(LIES, (far - APART) / 2));
+}
+const less = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V, b: V): V => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+
+/**
+ * Off the skin by its room, and drawn smooth, never nearer than some of that.
+ *
+ * `side` is for what has two legs: which side of `middle` each corner is held to, 1 or -1, and nought for one that is of both. Heavy thighs are in each other as they are built, and there is no room between them to share.
+ */
 export function lifted(
   sheet: Sheet,
   far: (x: number, y: number, z: number) => number,
   least: ArrayLike<number>,
   roomAt: (v: number) => number,
   keepsTo: (x: number, y: number, z: number) => V | null,
+  { side, middle }: { readonly side: ArrayLike<number>; readonly middle: number } = {
+    side: [],
+    middle: 0,
+  },
 ): void {
   const near = besides(sheet);
   const rim = new Set(rimsOf(sheet).flat());
@@ -49,8 +106,15 @@ export function lifted(
     const l = Math.hypot(...flat);
     if (l > 0.2) for (let k = 0; k < 3; k += 1) out[v * 3 + k] = flat[k]! / l;
   }
+  const skin = p.slice();
+  const rooms = Float64Array.from(sheet.held, (_, v) => roomAt(v));
+  const free = freeBefore(
+    sheet,
+    out,
+    rooms.reduce((a, b) => Math.max(a, b), 0),
+  );
   for (let v = 0; v < sheet.held.length; v += 1)
-    for (let c = 0; c < 3; c += 1) p[v * 3 + c]! += out[v * 3 + c]! * roomAt(v);
+    for (let c = 0; c < 3; c += 1) p[v * 3 + c]! += out[v * 3 + c]! * Math.min(rooms[v]!, free[v]!);
   const rounds = 10;
   for (let round = 0; round < rounds; round += 1) {
     const was = p.slice();
@@ -69,8 +133,20 @@ export function lifted(
     }
     for (let v = 0; v < sheet.held.length; v += 1) {
       const is = far(p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!);
-      if (is < least[v]!)
-        for (let c = 0; c < 3; c += 1) p[v * 3 + c]! += out[v * 3 + c]! * (least[v]! - is);
+      const wants = Math.min(least[v]!, free[v]!);
+      let by = Math.max(0, wants - is);
+      /* And drawn smooth it is not past the middle either, as long as it stays off the skin. */
+      if (free[v]! < Infinity) {
+        const gone = [0, 1, 2].reduce(
+          (sum, c) => sum + (p[v * 3 + c]! - skin[v * 3 + c]!) * out[v * 3 + c]!,
+          0,
+        );
+        by = Math.min(by, Math.max(free[v]! - gone, LIES - is));
+      }
+      if (by !== 0) for (let c = 0; c < 3; c += 1) p[v * 3 + c]! += out[v * 3 + c]! * by;
+      const own = side[v] ?? 0;
+      if (own !== 0 && (p[v * 3]! - middle) * own < APART / 2)
+        p[v * 3] = middle + (own * APART) / 2;
     }
   }
   facing(sheet);

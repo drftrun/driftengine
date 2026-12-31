@@ -1,4 +1,4 @@
-import { boundsOfPositions, createBounds } from '../../../math/bounds.ts';
+import { boundsOfPositions, copyBounds, createBounds } from '../../../math/bounds.ts';
 import { sectionsOf, type MeshSections } from '../../meshSections.ts';
 import type { Bounds } from '../../../math/bounds.ts';
 import { MorphTexture } from './morphTexture.ts';
@@ -288,6 +288,7 @@ export interface GpuMesh {
         positions: Float32Array,
         normals?: Float32Array,
         staged?: StagedRewrite | null,
+        known?: Bounds,
       ) => void)
     | null;
   /**
@@ -994,6 +995,7 @@ function streamUpdate(
     positions: Float32Array,
     normals?: Float32Array,
     staged: StagedRewrite | null = null,
+    known?: Bounds,
   ): void => {
     for (const [name, values] of [
       ['update', positions],
@@ -1008,7 +1010,8 @@ function streamUpdate(
     }
     /* Everything that decides whether this is on screen starts from the bounds, so a cloth
        that blew sideways out of its original box would be culled while still visible. */
-    boundsOfPositions(positions, bounds);
+    if (known === undefined) boundsOfPositions(positions, bounds);
+    else copyBounds(known, bounds);
     if (staged === null) {
       target.queue.writeBuffer(positionsBuffer, 0, positions);
     } else {

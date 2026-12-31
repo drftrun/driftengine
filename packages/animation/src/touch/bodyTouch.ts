@@ -357,6 +357,26 @@ export class BodyTouch<Name extends string = string> {
     return [...this.limbs.keys()];
   }
 
+  /**
+   * Nothing of the pictures before is kept: where a hand lay, what it was kept off and how fast it was going there. For somebody who is somewhere else at once, or whose movement is gone over
+   * again from its beginning: else how it comes out hangs on what was done with them before.
+   */
+  forget(): void {
+    for (const limb of this.limbs.values()) {
+      for (const one of [limb.laying, limb.other, limb.fending]) one.isKnown = false;
+      for (const one of [limb.moved, limb.bent, limb.movedRate, limb.bentRate]) vec3.zero(one);
+      /* And where it was last outside of whom it was kept off, which way it came out of them and how its hand was turned: an arm that is in somebody in the first picture is drawn from there. */
+      for (const one of [limb.lies, limb.elbow, limb.out.side]) vec3.zero(one);
+      quat.identity(limb.turned);
+      limb.out.isIn = false;
+      limb.last.fill(0);
+      for (const finger of limb.fingers) finger.closed = 0;
+      limb.isLeaving = limb.isFolded = false;
+      limb.goes = limb.folds = limb.looked = limb.stuck = 0;
+      limb.rest = null;
+    }
+  }
+
   /** The joints of a limb, from the one it hangs by to its end. */
   jointsOf(name: Name): readonly [root: number, mid: number, tip: number] {
     const { root, mid, tip } = this.named(name);
@@ -455,6 +475,28 @@ export class BodyTouch<Name extends string = string> {
     const points = pointsOf(this.solid, new Set([joint]), 60);
     const { ground, parts } = this.groundFor(on, of);
     return this.nearestOf(points, ground, parts);
+  }
+
+  /**
+   * Where what a joint of theirs holds is nearest to somebody, or deepest in them: how far that is, less than nought inside, the place in this one's model, and which way is out of the other there. Null where it is near
+   * none of them. In the poses the two skeletons are in.
+   */
+  meets(part: JointRef, another: Another): { far: number; place: vec3; out: vec3 } | null {
+    const points = pointsOf(this.solid, new Set([jointOf(this.skeleton.joints, part)]), 60);
+    const ground = this.under(another);
+    const parts = this.nearHand(points, ground, ANY);
+    let near: { far: number; place: vec3; out: vec3 } | null = null;
+    for (let i = 0; i < points.count; i += 1) {
+      this.put(points, i, PLACE);
+      if (!ask(ground, parts, PLACE, ASKED) || !((ASKED[FAR] as number) < (near?.far ?? Infinity)))
+        continue;
+      near = {
+        far: ASKED[FAR] as number,
+        place: vec3.clone(PLACE),
+        out: vec3.fromValues(ASKED[0] as number, ASKED[1] as number, ASKED[2] as number),
+      };
+    }
+    return near;
   }
 
   private named(name: string): Limb {

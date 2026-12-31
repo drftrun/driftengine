@@ -143,8 +143,36 @@ class Expects {
   }
 }
 
-/** One `LMAP` block, for whoever writes a container without `writeDrft`. */
-export function buildLightPage(page: DrftLightPage): Uint8Array {
+/** How far a page's numbers may be from what they were, for one that is downloaded. Both nought where absent, which is to the bit. */
+export interface LightPrecision {
+  /** Of the 256 to 511 steps the brightest of a texel's three colours has: 2 is half a hundredth of its light, and less than a step of a screen. */
+  readonly light?: number;
+  /** Of the 255 steps each part of a direction has. */
+  readonly direction?: number;
+  /** Smaller again, for a reader of 1.32 and later: see `packPlane`. */
+  readonly isSmallest?: boolean;
+}
+/** What nobody sees: half a hundredth of the light, and a degree of where it comes from. */
+export const LIGHT_FINE: LightPrecision = { light: 2, direction: 2 };
+
+/** The difference that is told where one may be `by` off: the nearest that comes in whole steps of that and what lies to either side of it. What a noisy one costs is how many there are to choose from. */
+const nearly = (off: number, by: number): number => {
+  const step = 2 * by + 1;
+  return Math.sign(off) * Math.floor((Math.abs(off) + by) / step) * step;
+};
+const within = (value: number, most: number): number =>
+  value < 0 ? 0 : value > most ? most : value;
+
+/**
+ * One `LMAP` block, for whoever writes a container without `writeDrft`.
+ *
+ * With a `precision` what is told of a texel is a little off, and the next one is told from what a reader has of it and not from what it was, so that nothing adds up. **The file is read by
+ * every reader that knows a page**: it holds differences either way.
+ */
+export function buildLightPage(
+  page: DrftLightPage,
+  { light = 0, direction: sides = 0, isSmallest = false }: LightPrecision = {},
+): Uint8Array {
   const { width, height, irradiance, direction, holds } = page;
   const texels = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
@@ -172,18 +200,26 @@ export function buildLightPage(page: DrftLightPage): Uint8Array {
       const exponent = word >>> 27;
       lane(0)[t] = zigzag(exponent - expects.at(x));
       const guess = expects.bits(exponent);
-      const green = ((word >>> 9) & 511) - ((guess >>> 9) & 511);
+      const [r, g, b] = [guess & 511, (guess >>> 9) & 511, guess >>> 18] as const;
+      /* What nothing falls on stays black. */
+      const by = word === 0 ? 0 : light;
+      const green = within(g + nearly(((word >>> 9) & 511) - g, by), 511) - g;
+      const red = within(r + green + nearly((word & 511) - r - green, by), 511) - r;
+      const blue = within(b + green + nearly(((word >>> 18) & 511) - b - green, by), 511) - b;
       two(1, t, green);
-      two(3, t, (word & 511) - (guess & 511) - green);
-      two(5, t, ((word >>> 18) & 511) - (guess >>> 18) - green);
-      expects.keep(x, word);
+      two(3, t, red - green);
+      two(5, t, blue - green);
+      expects.keep(
+        x,
+        ((r + red) | ((g + green) << 9) | ((b + blue) << 18) | (exponent << 27)) >>> 0,
+      );
     }
     expects.next();
   }
-  if (direction !== undefined) turned(direction, width, lanes.slice(7), true);
+  if (direction !== undefined) turned(direction.slice(), width, lanes.slice(7), true, sides);
   let words = 0;
   for (const kind of holds) words |= LIGHT_HOLDS[kind];
-  const packed = lanes.map(packPlane);
+  const packed = lanes.map((plane) => packPlane(plane, isSmallest));
   const start = HEADER + packed.length * 4;
   const out = new Uint8Array(align(packed.reduce((sum, one) => sum + one.length, start)));
   const view = new DataView(out.buffer);
@@ -206,6 +242,7 @@ function turned(
   width: number,
   lanes: readonly Uint8Array[],
   out: boolean,
+  by = 0,
 ): void {
   const texels = direction.length / 4;
   for (let c = 0; c < 4; c++) {
@@ -219,8 +256,10 @@ function turned(
       const corner = t >= width && x > 0 ? (direction[at - width * 4 - 4] as number) : up;
       const guess = expected(left, up, corner) & 255;
       if (out) {
-        const off = ((direction[at] as number) - guess + 384) & 255;
-        lane[t] = zigzag(off - 128) & 255;
+        const is = direction[at] as number;
+        const told = by === 0 ? is : within(guess + nearly(is - guess, by), 255);
+        lane[t] = zigzag(((told - guess + 384) & 255) - 128) & 255;
+        direction[at] = told;
       } else direction[at] = (guess + unzig(lane[t] as number)) & 255;
     }
   }

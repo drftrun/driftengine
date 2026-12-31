@@ -385,7 +385,10 @@ export function separateSamplers(source, firstBinding = 8) {
   let result = withSplitParams;
   for (const { name, type } of params) {
     result = result.replace(
-      new RegExp(`\\b(texture|textureLod|textureProj|textureGrad)\\(\\s*${name}\\b(?!_[ts])`, 'g'),
+      new RegExp(
+        `\\b(texture|textureLod|textureProj|textureGrad|textureGather)\\(\\s*${name}\\b(?!_[ts])`,
+        'g',
+      ),
       (_m, builtin) => `${builtin}(${type}(${name}_t, ${name}_s)`,
     );
   }
@@ -438,7 +441,10 @@ export function separateSamplers(source, firstBinding = 8) {
     const sampler = samplerOf(name);
     /* The constructor names the *combined* type, `sampler2D(tex, samp)`, not the texture. */
     rewritten = rewritten.replace(
-      new RegExp(`\\b(texture|textureLod|textureProj|textureGrad)\\(\\s*${name}\\b(?!_[ts])`, 'g'),
+      new RegExp(
+        `\\b(texture|textureLod|textureProj|textureGrad|textureGather)\\(\\s*${name}\\b(?!_[ts])`,
+        'g',
+      ),
       (_m, builtin) => `${builtin}(${type}(${name}_t, ${sampler})`,
     );
     rewritten = rewritten.replace(

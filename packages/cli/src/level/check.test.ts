@@ -3,7 +3,8 @@ import { levelSolids } from '@driftengine/assets';
 import { readDrft, writeDrft } from '@driftengine/drft';
 import type { Told } from '../model/step.ts';
 import { EMPTY, allDone } from '../model/steps.ts';
-import { type LevelTriangles, checkLevel } from './check.ts';
+import { type LevelTriangles, Sight, checkLevel } from './check.ts';
+import { reachedFrom } from './reach.ts';
 
 /** A yard twelve metres across with a wall all round it, and whatever else is said. */
 const yard = async (...more: Told[]): Promise<LevelTriangles> => {
@@ -156,4 +157,46 @@ test('A HALL LAID IN STONE HAS NO END OF THE WORLD IN ITS GROOVES: every stone e
   ]);
   const { positions, indices, parts, partOf } = levelSolids(readDrft(writeDrft(hall)));
   expect(checkLevel({ positions, indices, parts, partOf }).found).toEqual([]);
+});
+
+test('THE CAMERA BEHIND SOMEBODY SEES WHAT THEY DO NOT: a wall that is no wall from there, unless it is solid and stops it', async () => {
+  const front: Told = { do: 'sheet', name: 'front', size: [4, 3], at: [0, 0, 0] };
+  const level = await yard(front);
+  const stand = [[0, 0, 1]] as const;
+  const from = (options: object) =>
+    checkLevel(level, { stand, ...options }).found.filter(({ part }) => part === 'front');
+  expect(from({ solids: await yard() })).toEqual([]);
+  const [seen, ...more] = from({ solids: await yard(), camera: 3.5 });
+  expect(more).toEqual([]);
+  expect(seen).toMatchObject({ kind: 'back', isWrong: true });
+  /* It is told where the camera was, three metres and a half behind their head and on the other side of it. */
+  expect(seen!.from![2]).toBeLessThan(-1);
+  expect(seen!.says).toMatch(/by the camera behind them/);
+  /* The front is solid as well: the camera stays on their side. */
+  expect(from({ solids: level, camera: 3.5 })).toEqual([]);
+});
+
+test('ONLY WHERE THEY GET TO: they walk and drop, climb as high as is said, and go through no wall', async () => {
+  const box = (name: string, at: number[], size: number[]): Told => ({ do: 'box', name, at, size });
+  const level = await yard(
+    /* A step, a stage behind it as high again, and a tower nobody climbs. */
+    box('step', [-4, 0, 4], [2, 0.45, 2]),
+    box('stage', [-2, 0, 4], [2, 0.9, 2]),
+    box('tower', [4, 0, 4], [2, 2.5, 2]),
+    /* And a yard outside of the wall. */
+    box('beyond', [12, -0.2, 0], [11.6, 0.2, 12]),
+  );
+  const heights = (starts: readonly (readonly [number, number, number])[], climbs: number) => {
+    const { places, isCut } = reachedFrom(new Sight(level), starts, climbs);
+    expect(isCut).toBe(false);
+    expect(places.some(([x]) => x > 6.3)).toBe(false);
+    return [...new Set(places.map(([, y]) => Math.round(y * 100) / 100))].sort((a, b) => a - b);
+  };
+  expect(heights([[0, 0, 0]], 0.5)).toEqual([0, 0.45, 0.9]);
+  /* The crate is 0.8 high and stands by itself. */
+  expect(heights([[0, 0, 0]], 1)).toEqual([0, 0.45, 0.8, 0.9]);
+  expect(heights([[0, 0, 0]], 0.2)).toEqual([0]);
+  /* Down from the tower they get to everything, and up again they do not. */
+  expect(heights([[4, 2.5, 4]], 0.2)).toEqual([0, 2.5]);
+  expect(reachedFrom(new Sight(level), [[40, 0, 0]], 0.5).places).toEqual([]);
 });

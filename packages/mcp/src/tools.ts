@@ -44,7 +44,7 @@ const URL_FIELD: Schema = {
 const BACKEND: Schema = {
   type: 'string',
   enum: ['webgpu', 'webgl2'],
-  description: 'Which backend draws. webgpu unless given; players without it get webgl2.',
+  description: 'webgpu unless given; players without it get webgl2.',
 };
 
 export function toolsFor(project: Project): Tool[] {
@@ -273,7 +273,7 @@ export function toolsFor(project: Project): Tool[] {
     {
       name: 'play',
       title: 'Play the game',
-      description: `Run the game and do a list of steps in it: hold keys or a gamepad, click, drag, pinch, tilt, wait, read a value, take a picture. Returns what each step came to, the pictures and the console. All of it goes to the page alone. At most ${MOST_SHOTS} pictures; with none asked for, one at the end.`,
+      description: `Run the game and do steps in it: hold keys or a gamepad, click, drag, pinch, tilt, wait, read a value, take a picture. Returns what each came to, the pictures and the console. It all goes to the page alone. At most ${MOST_SHOTS} pictures; with none asked for, one at the end.`,
       inputSchema: {
         type: 'object',
         required: ['steps'],
@@ -300,7 +300,7 @@ export function toolsFor(project: Project): Tool[] {
                   type: 'array',
                   items: { type: 'number' },
                   maxItems: 2,
-                  description: '[x, y] in pixels from the top left.',
+                  description: '[x, y] from the top left.',
                 },
                 drag: {
                   type: 'array',
@@ -369,18 +369,22 @@ export function toolsFor(project: Project): Tool[] {
             type: 'integer',
             minimum: 200,
             maximum: 3840,
-            description: '1280 unless given.',
+            description: '1280 x 720 unless given.',
           },
           height: {
             type: 'integer',
             minimum: 200,
             maximum: 2160,
-            description: '720 unless given.',
+            description: 'With it.',
+          },
+          bare: {
+            type: 'boolean',
+            description: 'Nothing is looked at: isBare().',
           },
         },
       },
       annotations: RUNS,
-      run: async ({ steps, url, backend, width, height }, { signal, progress }) => {
+      run: async ({ steps, url, backend, width, height, bare }, { signal, progress }) => {
         const list = steps as Step[];
         progress(0, list.length, 'starting the game and a browser');
         const presses = await game.presses();
@@ -389,8 +393,11 @@ export function toolsFor(project: Project): Tool[] {
           backend: String(backend ?? 'webgpu'),
           width: Number(width ?? 1280),
           height: Number(height ?? 720),
-          /* A pad is there only for whoever presses one: a game shows other signs as soon as it sees it. */
-          ...(list.some(({ pad }) => pad !== undefined) ? { beforeLoad: presses.padScript() } : {}),
+          beforeLoad: [
+            bare === true ? 'globalThis.__driftengineBare = true;' : '',
+            /* A pad is there only for whoever presses one: a game shows other signs as soon as it sees it. */
+            list.some(({ pad }) => pad !== undefined) ? presses.padScript() : '',
+          ].join('\n'),
           signal,
         };
         return await game.open(options, async (page) => {
@@ -401,6 +408,7 @@ export function toolsFor(project: Project): Tool[] {
             signal,
             (done, what) => progress(done, list.length, what),
             presses,
+            bare === true,
           );
           const loud = page.logs.filter((line) => !line.startsWith('debug:')).slice(-40);
           const console = loud.length === 0 ? 'console: empty' : `console:\n${loud.join('\n')}`;

@@ -20,6 +20,14 @@ import { steppedClockScript } from '@driftengine/core/scripts/steppedClock.mjs';
 import type { Texels } from '../pictures.ts';
 import { Refusal } from '../task.ts';
 import { warn } from '../voice.ts';
+import {
+  COUNTS_FILES,
+  IS_KNOWN_NOT_TO,
+  NEVER_TELLS,
+  TELLS_WITHIN,
+  readyWhen,
+  tellsTools,
+} from './ready.ts';
 
 export interface StageOptions {
   /** More of the server that is started for it. */
@@ -42,6 +50,8 @@ export interface StageOptions {
   readonly beforeLoad?: string;
   /** The page's own clock, for whatever measures time. */
   readonly isFree?: boolean;
+  /** Nobody looks at it: the game is told so before its first line, and no shader is waited for. See `isBare` in the engine. */
+  readonly isBare?: boolean;
 }
 
 /** What the page says a game told the tools. */
@@ -71,7 +81,9 @@ export interface Page {
 
 /** Told in the page before the game's own scripts: keeps the renderer, and says when it has drawn. */
 const SEEN = `(() => { const told = globalThis.__driftengineRenderer; globalThis.__driftengineRenderer = (renderer) => { told?.(renderer); globalThis.__driftengineSeen = renderer; }; })();`;
-const READY = `(globalThis.__driftengineGame === undefined ? document.querySelector('canvas') !== null && globalThis.__driftengineSeen !== undefined && document.readyState === 'complete' : globalThis.__driftengineGame.ready())`;
+
+/** What `isBare` of the engine asks for. */
+const BARE = 'globalThis.__driftengineBare = true;';
 
 export class Stage {
   readonly page: Page;
@@ -80,7 +92,16 @@ export class Stage {
   private readonly held = new Set<string>();
   /** The save every beginning goes on from. */
   private save: string | null = null;
-  constructor(page: Page, gpu: string, told: Told) {
+  /** What is true of the page once the game is ready: `readyWhen`. */
+  private readonly ready: string;
+  constructor(
+    page: Page,
+    gpu: string,
+    told: Told,
+    ready = readyWhen(0),
+    private readonly isBare = false,
+  ) {
+    this.ready = ready;
     this.page = page;
     this.gpu = gpu;
     this.told = told;
@@ -131,7 +152,8 @@ export class Stage {
 
   /** Until it is ready again and no shader is on its way. */
   async settle(): Promise<void> {
-    await this.page.settled(READY, { timeoutMs: 60_000, settleMs: 0 });
+    await this.page.settled(this.ready, { timeoutMs: 60_000, settleMs: 0 });
+    if (this.isBare) return;
     await this.page
       .eval('(async () => { await globalThis.__driftengineSeen?.ready?.(); })()')
       .catch(() => {});
@@ -226,6 +248,7 @@ export async function onStage<T>(
     device,
     seed = 1,
     isFree = false,
+    isBare = false,
   } = options;
   const flags = gpuFlagsFor() as string[] | null;
   if (flags === null)
@@ -239,6 +262,8 @@ export async function onStage<T>(
     } catch (error) {
       throw new Refusal((error as Error).message);
     }
+  const isToTell = tellsTools(options.root);
+  const ready = readyWhen(isToTell ? TELLS_WITHIN : 0);
   return await served(
     options,
     async (url) => {
@@ -248,10 +273,18 @@ export async function onStage<T>(
         try {
           const gpu = (await requireHardwareGpu(client)) as string;
           const beforeLoad = [
+            COUNTS_FILES,
+            isBare ? BARE : '',
             SEEN,
             worse.beforeLoad,
             options.beforeLoad ?? '',
-            isFree ? '' : steppedClockScript({ startWhen: READY, seed }),
+            isFree
+              ? ''
+              : steppedClockScript({
+                  startWhen: ready,
+                  seed,
+                  standsFrom: isToTell ? IS_KNOWN_NOT_TO : 'true',
+                }),
           ].join('\n');
           const page = (await client.page(
             lookUrl(new URL(options.page ?? '', url).href, backend),
@@ -260,22 +293,41 @@ export async function onStage<T>(
             { beforeLoad, ...(isPhone ? { device: MOBILE_DEVICE } : {}) },
           )) as Page;
           await worse.prepare?.(page);
-          await page
-            .settled(isFree ? READY : 'globalThis.__driftengineClock?.taken === true', {
+          const isThere = (): Promise<void> =>
+            page
+              .settled(
+                isFree ? ready : `globalThis.__driftengineClock?.taken === true && ${ready}`,
+                {
+                  timeoutMs: 90_000,
+                  settleMs: 0,
+                },
+              )
+              .catch(() => {
+                const said = page.logs.slice(-8).join('\n');
+                throw new Refusal('The game was not ready within 90 seconds', {
+                  fix: `Its console: ${said === '' ? 'nothing' : said}`,
+                });
+              });
+          await isThere();
+          if (
+            isToTell &&
+            (await page.eval('globalThis.__driftengineGame === undefined')) === true
+          ) {
+            await page.eval(NEVER_TELLS);
+            await page.eval('void (globalThis.__driftengineGone = true)');
+            await page.call('Page.reload');
+            await page.settled('globalThis.__driftengineGone === undefined', {
               timeoutMs: 90_000,
               settleMs: 0,
-            })
-            .catch(() => {
-              const said = page.logs.slice(-8).join('\n');
-              throw new Refusal('The game was not ready within 90 seconds', {
-                fix: `Its console: ${said === '' ? 'nothing' : said}`,
-              });
             });
-          await page
-            .eval('(async () => { await globalThis.__driftengineSeen?.ready?.(); })()')
-            .catch(() => {});
+            await isThere();
+          }
+          if (!isBare)
+            await page
+              .eval('(async () => { await globalThis.__driftengineSeen?.ready?.(); })()')
+              .catch(() => {});
           const told = (await page.eval(TOLD)) as Told;
-          const stage = new Stage(page, gpu, told);
+          const stage = new Stage(page, gpu, told, ready, isBare);
           if (options.save !== undefined)
             await stage.load(savedAs(options.save, options.root, told));
           const answer = await use(stage);

@@ -102,6 +102,7 @@ export async function play(
   signal: AbortSignal,
   tell: (done: number, said: string) => void,
   { padTold, touchesBetween }: PlayModule,
+  isBare = false,
 ): Promise<{ readonly said: string[]; readonly pictures: Content[] }> {
   const said: string[] = [];
   const pictures: Content[] = [];
@@ -215,6 +216,6 @@ export async function play(
     }
     if (step.shot !== undefined) await shoot(step.shot);
   }
-  if (pictures.length === 0) await shoot('where it ended');
+  if (pictures.length === 0 && !isBare) await shoot('where it ended');
   return { said, pictures };
 }

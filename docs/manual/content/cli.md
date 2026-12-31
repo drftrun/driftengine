@@ -35,6 +35,7 @@ modelling program.
 | `shoot` | Pictures of the game: a place, something somebody does, a hand from near by |
 | `freeze` | Pictures of the game as it is now, kept under a name to compare with later |
 | `compare` | What changed in the pictures since they were frozen, side by side and marked |
+| `check` | All of a project's checks, until one finds something new |
 | `watch` | What nobody does in how people move: feet that slide, hands that leap |
 | `measure` | What a picture costs: processor, graphics card by pass, memory, late shaders |
 | `tryout` | The game played to its end thousands of times with nobody watching |
@@ -51,7 +52,7 @@ modelling program.
 | `model` | A model made or changed by steps: shapes, cuts, surfaces, collision, light |
 | `view` | A model, an effect or a sound alone: what is in it, what is wrong, a picture |
 | `export` | A .drft written as a .glb, to open it in a modelling tool |
-| `diff` | What two .drft files have, side by side |
+| `diff` | What two models have, side by side: whether anything was lost |
 | `pack-model` | A .glb made small and left a .glb, for whoever has to have one |
 
 **Levels and their light**
@@ -125,7 +126,11 @@ On the way it joins corners that are the same, finds copies of one mesh and writ
 numbers to a step no picture shows, puts the pictures inside, and makes the coarse outline a loader
 draws while the rest arrives. Every step it takes is printed with what it changed, and what it could not read
 is named. `--pack` makes geometry, shapes and movements as small as they get, about a third of the bytes.
-`--max-texture` is the option to know: pictures are most of nearly every model.
+`--max-texture` is the option to know: pictures are most of nearly every model. `--smallest` packs the file once more by
+what repeats in it, for a sixth to a half less, and only an engine from 4.35.0 on reads it.
+
+It says which parts came back to the last bit and which were rounded, and which have their vertices in another order than
+the model had. Where something of yours goes by that order, `--keep-order` leaves it.
 
 `--limits body.json` says how far a character's joints go and stops the bake for a movement no body
 could do, naming the joint and the moment: see [A character's
@@ -174,7 +179,9 @@ any program that reads `EXT_meshopt_compression`. It is also there as `npx drift
 
 `check-level` stands wherever a player can stand, looks all the way round, and says where the sky
 comes through, where feet sink in and what floats. It ends with 1 where it found something, so a build
-can stop there. `light` works a level's light out beforehand. [A level in one
+can stop there. With `--reach` it walks: from the places of `--stand` to everywhere somebody gets to, up what `--climb`
+allows and down what they may drop, and tells of holes and falls on the way. `--camera 3.5` looks round from each of those
+places as a camera that far behind them does, and tells where it is inside of something. `light` works a level's light out beforehand. [A level in one
 file](a-level-in-one-file.md) and [Baked light](baked-light.md) go through both.
 
 ## People
@@ -223,6 +230,21 @@ voices and subtitles](../interface/dialogue.md).
 `shoot`, `freeze`, `compare`, `watch`, `measure`, `tryout`, `ui-check`, `saves`, `phone` and `lan` look at
 your game while it runs. They need one call in it, `forTools()`, and [Looking at a running
 game](../tools/looking-at-a-game.md) begins with that.
+
+`check` runs all of what your project checks, one after another, and stops at the first that finds something new. What
+it runs is in `driftengine.checks.json`, each of these commands or any other:
+
+```json
+{
+  "walks": "watch --act walk --bare",
+  "level": "check-level levels/hall.drft",
+  "doors": { "run": "node tools/doors.mjs", "faults": "^off by" }
+}
+```
+
+`npx driftengine check --learn` keeps what is found now as known, in `driftengine.known.json`, which belongs in your
+repository. Those are counted from then on and not stopped at, whatever their numbers are, and one that is gone is told
+as gone. The check that found something new the last time goes first, and then the quickest.
 
 ## To your players
 

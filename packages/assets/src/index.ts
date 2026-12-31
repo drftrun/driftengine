@@ -377,6 +377,8 @@ export {
 export type { Impostor, ProxyCell, ViewFrame } from './bake/hlod.ts';
 export type { ObjectSdf } from './bake/sdf.ts';
 export { drftAsModel, isDrft } from './drftAsModel.ts';
+export { DrftAside } from './drftAside.ts';
+export type { DrftThread } from './drftAside.ts';
 /* What of a level is solid and what each triangle of it is, from what is drawn, kept in its file with the tree that searches it. */
 export { LevelSolids, isSolidsData, levelSolids, packSolids, solidsIn } from './levelSolids.ts';
 export { placesOf } from './levelPlaces.ts';

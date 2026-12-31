@@ -121,6 +121,8 @@ export class StillStep {
         slowest(to[0], goes[0] as number, most),
         slowest(to[1], goes[1] as number, most),
         slowest(to[2], goes[2] as number, spins),
+        /* And down as it goes along: over a body that stops dead there was no way left to go, and it was on the floor from its highest in one picture. */
+        slowest(-this.high, goes[3] as number, most),
       );
     }
     this.lasts = lasts;

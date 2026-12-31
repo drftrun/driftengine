@@ -16,8 +16,8 @@ const zigzag32 = (v: number): number => ((v << 1) ^ (v >> 31)) >>> 0;
 const unzig32 = (v: number): number => (v >>> 1) ^ -(v & 1);
 
 /** Planes one after another, each after how long it is. */
-function joined(planes: readonly Uint8Array[], head: number): Uint8Array {
-  const packed = planes.map(packPlane);
+function joined(planes: readonly Uint8Array[], head: number, isSmallest: boolean): Uint8Array {
+  const packed = planes.map((plane) => packPlane(plane, isSmallest));
   const out = new Uint8Array(packed.reduce((sum, one) => sum + 4 + one.length, head));
   const view = new DataView(out.buffer);
   let at = head;
@@ -53,8 +53,13 @@ class Planes {
   }
 }
 
-/** Elements of `stride` bytes, in numbers of `unit` bytes each: 1, 2 or 4. */
-export function packLanes(bytes: Uint8Array, stride: number, unit: 1 | 2 | 4): Uint8Array {
+/** Elements of `stride` bytes, in numbers of `unit` bytes each: 1, 2 or 4. `isSmallest` as `packPlane` has it. */
+export function packLanes(
+  bytes: Uint8Array,
+  stride: number,
+  unit: 1 | 2 | 4,
+  isSmallest = false,
+): Uint8Array {
   const count = bytes.length / stride;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const read = (at: number): number =>
@@ -77,7 +82,7 @@ export function packLanes(bytes: Uint8Array, stride: number, unit: 1 | 2 | 4): U
     }
     planes.push(...own);
   }
-  return joined(planes, 0);
+  return joined(planes, 0, isSmallest);
 }
 
 export function unpackLanes(
@@ -91,16 +96,91 @@ export function unpackLanes(
   const count = length / stride;
   const out = new Uint8Array(length);
   const planes = new Planes(packed, 0, count);
-  const mask = unit === 4 ? 0xffffffff : 2 ** (unit * 8) - 1;
+  /* A loop for each size of number and not one with a loop over its bytes in it: this is most of what loading a place costs. */
   for (let n = 0; n < stride; n += unit) {
-    const own = Array.from({ length: unit }, () => planes.next());
+    const a = planes.next();
     let last = 0;
-    for (let i = 0; i < count; i++) {
+    if (unit === 1) {
+      for (let i = 0, at = n; i < count; i++, at += stride) {
+        const told = a[i] as number;
+        out[at] = last = (last + ((told >>> 1) ^ -(told & 1))) & 255;
+      }
+      continue;
+    }
+    const b = planes.next();
+    if (unit === 2) {
+      for (let i = 0, at = n; i < count; i++, at += stride) {
+        const told = (a[i] as number) | ((b[i] as number) << 8);
+        last = (last + ((told >>> 1) ^ -(told & 1))) & 65535;
+        out[at] = last;
+        out[at + 1] = last >>> 8;
+      }
+      continue;
+    }
+    const c = planes.next();
+    const d = planes.next();
+    for (let i = 0, at = n; i < count; i++, at += stride) {
+      const told =
+        (a[i] as number) |
+        ((b[i] as number) << 8) |
+        ((c[i] as number) << 16) |
+        ((d[i] as number) << 24);
+      last = (last + ((told >>> 1) ^ -(told & 1))) | 0;
+      out[at] = last;
+      out[at + 1] = last >>> 8;
+      out[at + 2] = last >>> 16;
+      out[at + 3] = last >>> 24;
+    }
+  }
+  return out;
+}
+
+/**
+ * A table by its columns: rows of `row` bytes in numbers of `unit`, each told as its difference from the one over it, one column after another in as many planes as a number has bytes. Lanes
+ * have codes of their own for each column, which a table of a hundred columns and as many rows never earns back. Added in 1.32.
+ */
+export function packColumns(bytes: Uint8Array, row: number, unit: 1 | 2 | 4): Uint8Array {
+  const [rows, columns] = [bytes.length / row, row / unit];
+  const planes = Array.from({ length: unit }, () => new Uint8Array(rows * columns));
+  const shift = 32 - unit * 8;
+  for (let c = 0, to = 0; c < columns; c++) {
+    let last = 0;
+    for (let r = 0; r < rows; r++, to++) {
+      const at = r * row + c * unit;
+      let value = 0;
+      for (let b = 0; b < unit; b++) value |= (bytes[at + b] as number) << (b * 8);
+      const told = zigzag32(((value - last) << shift) >> shift);
+      for (let b = 0; b < unit; b++) (planes[b] as Uint8Array)[to] = (told >>> (b * 8)) & 255;
+      last = value;
+    }
+  }
+  return joined(planes, 0, true);
+}
+
+export function unpackColumns(
+  packed: Uint8Array,
+  length: number,
+  row: number,
+  unit: number,
+): Uint8Array {
+  if (
+    (unit !== 1 && unit !== 2 && unit !== 4) ||
+    row < unit ||
+    row % unit !== 0 ||
+    length % row !== 0
+  )
+    throw new DrftError(`a packed table has rows of ${row} bytes in numbers of ${unit}`);
+  const [rows, columns] = [length / row, row / unit];
+  const from = new Planes(packed, 0, rows * columns);
+  const planes = Array.from({ length: unit }, () => from.next());
+  const out = new Uint8Array(length);
+  for (let c = 0, at = 0; c < columns; c++) {
+    let last = 0;
+    for (let r = 0; r < rows; r++, at++) {
       let told = 0;
-      for (let b = 0; b < unit; b++) told |= ((own[b] as Uint8Array)[i] as number) << (b * 8);
-      last = ((last + unzig32(told >>> 0)) & mask) >>> 0;
-      const at = i * stride + n;
-      for (let b = 0; b < unit; b++) out[at + b] = (last >>> (b * 8)) & 255;
+      for (let b = 0; b < unit; b++) told |= ((planes[b] as Uint8Array)[at] as number) << (b * 8);
+      last = (last + unzig32(told >>> 0)) | 0;
+      for (let b = 0; b < unit; b++) out[r * row + c * unit + b] = (last >>> (b * 8)) & 255;
     }
   }
   return out;
@@ -112,7 +192,12 @@ const COUNTED_HEAD = 8;
  * Floats in elements of `width`, each rounded to a whole count of `2 ** power`; null where one is no number or too large to be
  * counted so. `head`: the power, how many bytes a count has, the width.
  */
-export function packCounted(values: Float32Array, width: number, power: number): Uint8Array | null {
+export function packCounted(
+  values: Float32Array,
+  width: number,
+  power: number,
+  isSmallest = false,
+): Uint8Array | null {
   const count = values.length / width;
   const steps = 2 ** -power;
   const counts = new Int32Array(values.length);
@@ -141,7 +226,7 @@ export function packCounted(values: Float32Array, width: number, power: number):
       Uint8Array.from(column, (told) => (told >>> (b * 8)) & 255),
     ),
   );
-  const out = joined(planes, COUNTED_HEAD);
+  const out = joined(planes, COUNTED_HEAD, isSmallest);
   const view = new DataView(out.buffer);
   view.setInt16(0, power, true);
   view.setUint16(2, each, true);

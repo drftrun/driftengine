@@ -15,6 +15,7 @@
  * share the work or in what order.
  */
 import { PATCHES, createGuide, patchOf } from './guide.ts';
+import { LuckyRays, type Ray } from './lucky.ts';
 import {
   BOUNCE,
   FALLOFF_STEPS,
@@ -563,8 +564,10 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
     }
   };
 
-  /* The light one ray brings, part by part. */
+  /* The light one ray brings by way of a surface, part by part, and what shines that it looks at straight. */
   const brought = new Float64Array(parts * 3);
+  const straight = new Float64Array(parts * 3);
+  const lucky = new LuckyRays(parts);
   let tr = 0;
   let tg = 0;
   let tb = 0;
@@ -585,6 +588,7 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
     dz: number,
   ): number => {
     brought.fill(0);
+    straight.fill(0);
     tr = 1;
     tg = 1;
     tb = 1;
@@ -595,9 +599,10 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
       if (tri < 0) {
         skyFrom(dx, dy, dz);
         const at = SKY * 3;
-        brought[at] = (brought[at] as number) + sr * tr;
-        brought[at + 1] = (brought[at + 1] as number) + sg * tg;
-        brought[at + 2] = (brought[at + 2] as number) + sb * tb;
+        const into = bounce === 0 ? straight : brought;
+        into[at] = (into[at] as number) + sr * tr;
+        into[at + 1] = (into[at + 1] as number) + sg * tg;
+        into[at + 2] = (into[at + 2] as number) + sb * tb;
         return back;
       }
       const m = (triMaterial[tri] as number) * MATERIAL;
@@ -637,9 +642,10 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
       const gb = materials[m + M.glow + 2] as number;
       if (gr + gg + gb > 0) {
         const at = glowPart * 3;
-        brought[at] = (brought[at] as number) + gr * tr;
-        brought[at + 1] = (brought[at + 1] as number) + gg * tg;
-        brought[at + 2] = (brought[at + 2] as number) + gb * tb;
+        const into = bounce === 0 ? straight : brought;
+        into[at] = (into[at] as number) + gr * tr;
+        into[at + 1] = (into[at + 1] as number) + gg * tg;
+        into[at + 2] = (into[at + 2] as number) + gb * tb;
       }
       if (bounce === bounces) return back;
       tr *= ar;
@@ -768,6 +774,15 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
   const take: Sink = (part, r, g, b, dx, dy, dz, facing, share) =>
     add(part, r, g, b, dx, dy, dz, facing, share);
 
+  /** What a ray found, added, and how much it is by itself: the more those differ the less sure the sum is. */
+  const found: Ray = (part, r, g, b, dx, dy, dz, facing, share, beside) => {
+    now[part] = 0;
+    add(part, r, g, b, dx, dy, dz, facing, share);
+    /* With what it looked at straight, whose own square is there already. */
+    const mine = now[part] as number;
+    squares[part] = (squares[part] as number) + mine * (mine + 2 * beside);
+  };
+
   const learnt = new Float64Array(parts * PATCHES);
   /* Where nothing that shines has a size, one look at each says it all. */
   let isPlain = rectCount === 0 && (sun === null || !sun.whole || sun.wide === 0);
@@ -804,9 +819,9 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
           for (let part = 0; part < parts; part++) {
             const b = part * 3;
             const bright =
-              0.2126 * (brought[b] as number) +
-              0.7152 * (brought[b + 1] as number) +
-              0.0722 * (brought[b + 2] as number);
+              0.2126 * ((brought[b] as number) + (straight[b] as number)) +
+              0.7152 * ((brought[b + 1] as number) + (straight[b + 1] as number)) +
+              0.0722 * ((brought[b + 2] as number) + (straight[b + 2] as number));
             learnt[part * PATCHES + patch] =
               (learnt[part * PATCHES + patch] as number) + bright * facing;
           }
@@ -866,6 +881,7 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
           before[k] = mean;
         }
         squares.fill(0);
+        lucky.begin();
         for (let i = 0; i < wanted; i++) {
           /* The plain ones are spread evenly over the half of everything the surface sees, and shifted for each place. */
           const e1 = (shiftX + (i + 0.5) * 0.7548776662466927) % 1;
@@ -878,18 +894,31 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
           /* Under its own triangle, which a bent surface's facing points at near its edge. */
           if (facing <= 0 || dx * gx + dy * gy + dz * gz <= 1e-6) continue;
           backs += follow(ox, oy, oz, dx, dy, dz);
-          now.fill(0);
           const share = INV_PI / chance / wanted;
           for (let part = 0; part < parts; part++) {
             const b = part * 3;
             const r = brought[b] as number;
             const g = brought[b + 1] as number;
             const l = brought[b + 2] as number;
-            if (r + g + l > 0) add(part, r, g, l, dx, dy, dz, facing, share);
+            now[part] = 0;
+            add(
+              part,
+              straight[b] as number,
+              straight[b + 1] as number,
+              straight[b + 2] as number,
+              dx,
+              dy,
+              dz,
+              facing,
+              share,
+            );
+            const beside = now[part] as number;
+            if (r + g + l > 0 && lucky.put(part, r, g, l, dx, dy, dz, facing, share, beside, found))
+              add(part, r, g, l, dx, dy, dz, facing, share);
+            squares[part] = (squares[part] as number) + (now[part] as number) ** 2;
           }
-          for (let k = 0; k < parts; k++)
-            squares[k] = (squares[k] as number) + (now[k] as number) ** 2;
         }
+        lucky.end(wanted, found);
         buried[first + p] = backs / wanted;
         for (let k = 0; k < parts; k++) {
           const from = k * SUMMED;
@@ -975,6 +1004,9 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
             );
         const shiftX = next();
         const shiftY = next();
+        const taken: Ray = (part, r, g, b, dx, dy, dz, _facing, share) =>
+          put(part, r, g, b, dx, dy, dz, share);
+        lucky.begin();
         for (let i = 0; i < wanted; i++) {
           const h = 1 - 2 * ((shiftY + (i + 0.5) * 0.5698402909980532) % 1);
           const spin = ((shiftX + (i + 0.5) * 0.7548776662466927) % 1) * 2 * Math.PI;
@@ -984,18 +1016,25 @@ export function createTracer(scene: TraceScene, thread = 0): Tracer {
           backs += follow(ox, oy, oz, dx, h, dz);
           for (let part = 0; part < parts; part++) {
             const b = part * 3;
+            const share = (4 * Math.PI) / wanted;
+            const r = brought[b] as number;
+            const g = brought[b + 1] as number;
+            const l = brought[b + 2] as number;
+            if (r + g + l > 0 && lucky.put(part, r, g, l, dx, h, dz, 1, share, 0, taken))
+              put(part, r, g, l, dx, h, dz, share);
             put(
               part,
-              brought[b] as number,
-              brought[b + 1] as number,
-              brought[b + 2] as number,
+              straight[b] as number,
+              straight[b + 1] as number,
+              straight[b + 2] as number,
               dx,
               h,
               dz,
-              (4 * Math.PI) / wanted,
+              share,
             );
           }
         }
+        lucky.end(wanted, taken);
         buried[first + p] = backs / wanted;
       }
     },

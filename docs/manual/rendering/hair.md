@@ -131,8 +131,8 @@ if (isStrands) hair.see(camera, env, canvas.height);
 else if (swinging.move(motion, cards))
   renderer.updateMesh(cardsHandle, cards.positions, cards.normals);
 if (motion.hasMoved) {
-  moveShell(shellData, locks, motion);
-  renderer.updateMesh(shell, shellData.positions, shellData.normals);
+  moveShell(shellData, locks, motion, undefined, shellBounds);
+  renderer.updateMesh(shell, shellData.positions, shellData.normals, shellBounds);
 }
 ```
 
@@ -188,6 +188,7 @@ export function fullHead(renderer: RendererApi, wisps: HairLocks) {
   const { motion } = hair;
   const shade = hairShell(wisps, [0, 0, 0], motion.guides);
   const caster = renderer.createMesh(shade, { dynamic: true });
+  const box = createBounds();
   return {
     hair,
     caster,
@@ -195,8 +196,9 @@ export function fullHead(renderer: RendererApi, wisps: HairLocks) {
     step(head: Float32Array, dtSec: number, solids: HairSolids): void {
       hair.move(head, dtSec, solids);
       if (!motion.hasMoved) return;
-      moveShell(shade, wisps, motion, motion.guides);
-      renderer.updateMesh(caster, shade.positions, shade.normals);
+      moveShell(shade, wisps, motion, motion.guides, box);
+      /* In shadow maps alone, which ask for no normals; and where it is was found on the way. */
+      renderer.updateMesh(caster, shade.positions, undefined, box);
     },
   };
 }

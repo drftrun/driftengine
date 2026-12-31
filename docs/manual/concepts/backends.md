@@ -137,6 +137,43 @@ smaller levels or, last, without smoothing, whichever is the first that reads ri
 everywhere else, so put it beside `rendererName` where a player reports a problem. It is asked of surface textures, not of sprites or of an interface's
 pictures, and a renderer you construct yourself has not asked.
 
+What is on the card is looked at again while the game runs, one picture every half a second, and all of them when the page was away: a phone was seen to
+lose single stones of a floor after an hour. A picture that is no longer what was put there is filled again from what it was made of, where your
+game still has that, and `renderer.imageFault` says it. `renderer.onPictureLost` tells you of each; where `isPutBack` is false, make that one again yourself. The
+pictures of `SurfacePictures` are made again without you. `await renderer.checkPictures()` asks all of them now.
+
+## When the graphics card is taken away
+
+A phone may take the card from a page nobody looks at, a driver may be reset, and a laptop may change from one card to
+the other. Everything that was on it is gone then: textures, meshes, shaders. The renderer draws nothing from there on,
+on either backend, and only your game knows what to put back. `keepRenderer` does it for a game that builds its
+picture in one function: it makes the renderer, calls that function, and does both again each time the card was lost
+and is back.
+
+```ts sample=snippets/backends.ts#keep
+/** Everything that lives on the card is made in here, and made again each time the card was taken away and is back. */
+export const played = (canvas: HTMLCanvasElement, clock: { seconds: number }) =>
+  keepRenderer(canvas, { sceneSamples: 4 }, ({ renderer }) => {
+    const level = showLevel(renderer);
+    /* What it answers with ends this picture. */
+    return startLoop({
+      simulate: (dt) => void (clock.seconds += dt),
+      render: () => level.draw(clock.seconds),
+    });
+  });
+```
+
+Keep what the game knows outside of that function: where everybody stands, what was found, the clock. A picture you
+painted on a canvas has to be painted again inside of it, since a canvas may lose what is on it at the same moment.
+
+To do it by hand, `renderer.onContextLost` tells when it happened and `renderer.onContextRestored` when a new renderer
+can be made on the same canvas. Let the old one go with `dispose()` first. A game made of files needs none of this: its
+player builds the picture again and the game goes on where it was.
+
+To try it on WebGL2, run
+`canvas.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()` in the console and `restoreContext()` on
+the same extension a second later.
+
 ## Timing the GPU
 
 `gpuTiming: true` measures GPU time with timestamp queries, where the adapter has the

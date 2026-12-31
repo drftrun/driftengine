@@ -112,9 +112,14 @@ export function dataNamed(blocks: readonly DrftData[], name: string): DataNumber
 }
 
 /** Where a block's numbers are, for `drftPacked.ts`. */
-export function dataSections(
-  bytes: Uint8Array,
-): { length: number; as?: 'vertices'; stride?: number; unit?: 1 | 2 | 4 }[] {
+export function dataSections(bytes: Uint8Array): {
+  length: number;
+  as?: 'vertices';
+  stride?: number;
+  unit?: 1 | 2 | 4;
+  row?: number;
+  isLoose?: boolean;
+}[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const each = TYPES[view.getUint8(0) - 1]?.BYTES_PER_ELEMENT ?? 1;
   const start = from(view.getUint32(8, true));
@@ -129,6 +134,8 @@ export function dataSections(
       as: 'vertices',
       stride,
       unit: each === 8 ? 4 : (each as 1 | 2 | 4),
+      row: each * width,
+      isLoose: true,
     },
   ];
 }

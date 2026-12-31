@@ -464,6 +464,12 @@ export class SurfaceTexture {
   private storage: number;
   /** Whether this is a scene capture's target, whose storage follows the frame's range. */
   private readonly capture: boolean;
+  /** How often it was filled: what `PictureCheck` holds its numbers to. */
+  private fillings = 0;
+  /** What it was filled with last, for as long as somebody else has it: nothing is kept in memory for this. */
+  private madeOf: readonly Source[] = [];
+  /** Whether it is a baked page of light. */
+  readonly isLightPage: boolean;
   /** Layer 0 as a plain 2D texture, made by `flatLayer` and dropped when the pixels change. */
   private flat: WebGLTexture | null = null;
 
@@ -483,6 +489,8 @@ export class SurfaceTexture {
     this.capture = capture !== null;
     /* A lightmap's page: two layers of bytes, uploaded as they are. See `lightmap.ts`. */
     const baked = isLightmapTexels(source) ? source : null;
+    this.isLightPage = baked !== null;
+    this.madeOf = weakly(baked !== null ? baked.layers : Array.isArray(source) ? source : [source]);
     const listed = (
       baked !== null || capture !== null ? [] : Array.isArray(source) ? source : [source]
     ) as readonly SurfaceSource[];
@@ -635,6 +643,8 @@ export class SurfaceTexture {
   ): void {
     if (this.texture === null) return;
     refuseArrayUpdate(this.layers);
+    this.fillings += 1;
+    this.madeOf = weakly([source]);
     if (isCompressedSource(source)) {
       this.swapToBlocks(gl, source, compressed);
       return;
@@ -736,6 +746,67 @@ export class SurfaceTexture {
     return true;
   }
 
+  /** Which filling it is in, whether it was let go of, how large it is and how many levels it has. For `PictureCheck`. */
+  get filling(): number {
+    return this.fillings;
+  }
+  get isDisposed(): boolean {
+    return this.texture === null;
+  }
+  get size(): readonly [width: number, height: number] {
+    return [this.width, this.height];
+  }
+  get levels(): number {
+    return this.mipmapped && this.blockFormat === null
+      ? 1 + Math.floor(Math.log2(Math.max(this.width, this.height, 1)))
+      : 1;
+  }
+
+  /**
+   * Fill it again with what it was filled with, where that is still somewhere: the bytes of a page of light, a picture that is still open. Answers whether it was.
+   * Not for blocks, whose chain was handed over with them and is seldom kept, nor for what the renderer draws itself.
+   */
+  putBack(gl: WebGL2RenderingContext): boolean {
+    const sources = this.madeOf.map(sourceOf);
+    if (this.texture === null || this.capture || this.blockFormat !== null) return false;
+    if (sources.length !== this.layers || sources.some((one) => one === undefined)) return false;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      if (this.isLightPage) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      }
+      sources.forEach((source, layer) => {
+        const picture = this.isLightPage
+          ? (source as Uint8Array)
+          : (sentAs(gl, source as TexImageSource) as unknown as Uint8Array);
+        const [w, h] = this.size;
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          layer,
+          w,
+          h,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          picture,
+        );
+      });
+      if (this.mipmapped) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      this.dropFlat(gl);
+      this.fillings += 1;
+      return true;
+    } catch {
+      /* A picture that was closed in the meantime is there and has nothing in it. */
+      return false;
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    }
+  }
+
   attachColor(gl: WebGL2RenderingContext): void {
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, 0, 0);
   }
@@ -799,6 +870,28 @@ export class SurfaceTexture {
     if (this.effectsTable !== null) gl.deleteTexture(this.effectsTable);
     this.effectsTable = null;
   }
+}
+
+/** What a layer was filled with, held by nobody here: a picture, or a stretch of somebody's bytes, where the memory is asked for and not the view, which is made for the one upload. */
+interface Source {
+  readonly of: WeakRef<object>;
+  readonly bytes: readonly [offset: number, length: number] | null;
+}
+const weakly = (sources: readonly unknown[]): readonly Source[] =>
+  typeof WeakRef === 'undefined'
+    ? []
+    : sources
+        .filter((one): one is object => typeof one === 'object' && one !== null)
+        .map((one) =>
+          ArrayBuffer.isView(one)
+            ? { of: new WeakRef(one.buffer), bytes: [one.byteOffset, one.byteLength] }
+            : { of: new WeakRef(one), bytes: null },
+        );
+function sourceOf({ of, bytes }: Source): object | undefined {
+  const kept = of.deref();
+  return kept === undefined || bytes === null
+    ? kept
+    : new Uint8Array(kept as ArrayBuffer, bytes[0], bytes[1]);
 }
 
 /** A picture as this context takes them, which is as it was given unless that reads wrong here. See `imageWays.ts`. */

@@ -17,6 +17,8 @@ import { HandTurn } from '../alive/handTurn.ts';
 import { jointOf } from '../alive/standing.ts';
 import type { PersonJoints } from '../alive/standing.ts';
 import type { JointLimits } from '../limits.ts';
+import { LimbBlend } from '../limbBlend.ts';
+import { createPose } from '../pose.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
@@ -85,6 +87,10 @@ export class HoldOn {
   private readonly drawnArm: DrawnSkin | null;
   private readonly arm: ArmReach;
   private readonly turned: HandTurn;
+  /** What takes the arm from where it was to where it holds, and the two poses it goes between. */
+  private readonly comes: LimbBlend;
+  private readonly was: Pose;
+  private readonly there: Pose;
   private readonly ground: Ground;
   /** The parts of them it is on, and all of them: an arm of theirs that hangs is in the way of one that comes round it. */
   private readonly theirs: Uint8Array;
@@ -114,6 +120,17 @@ export class HoldOn {
       spares: 0,
     });
     this.turned = new HandTurn(joints, mine.rest, mine.person, hold.hand);
+    this.comes = new LimbBlend(mine.skeleton, {
+      root: this.arm.root,
+      mid: this.arm.mid,
+      tip: this.arm.tip,
+      ...kept,
+    });
+    [this.was, this.there] = [createPose(joints.length), createPose(joints.length)];
+    for (const one of [this.was, this.there]) {
+      one.translation.set(mine.rest.translation);
+      one.scale.set(mine.rest.scale);
+    }
     this.ground = groundOf(other.touch.solid, other.skeleton);
     const under = (of: Posed, joint: number, top: number): boolean => {
       for (let j = joint; j >= 0; j = of.skeleton.joints[j]?.parent ?? -1)
@@ -316,7 +333,7 @@ export class HoldOn {
   /** The hand to its place in the pose whoever holds is in, `weight` of it. Answers how many metres are missing. */
   reach(weight: number, dt: number, isNew = false, trunk = 0.6, picture = -1): number {
     const { mine, other, place, turned, arm } = this;
-    if (place === null) return 0;
+    if (place === null || weight <= 0) return 0;
     const joint = jointOf(other.skeleton.joints, this.hold.on);
     const m = other.skeleton.world.subarray(joint * 16, joint * 16 + 16);
     const [at, out, fingers] = [place.at, place.out, place.fingers].map((v, k) =>
@@ -341,7 +358,16 @@ export class HoldOn {
     const pole = way.map(
       (x, r) => ((world[root + r] as number) + (wrist[r] as number)) / 2 + x * 0.6,
     );
-    const short = arm.reach(mine.pose, wrist, dt, { turn, weight, trunk, pole });
+    /*
+     * As it comes and goes the hand and the elbow go the way between where they were and where they hold, and not each joint by itself: from a hand on somebody to one that has swung round
+     * behind them is half a turn of an upper arm, which way about is anybody's guess from one picture to the next, and a hand was seventy centimetres off in one of them.
+     */
+    this.was.rotation.set(mine.pose.rotation);
+    const short = arm.reach(mine.pose, wrist, dt, { turn, trunk: trunk * weight, pole });
+    if (weight < 1) {
+      this.there.rotation.set(mine.pose.rotation);
+      this.comes.blend(mine.pose, this.was, this.there, weight);
+    }
     mine.skeleton.applyPose(mine.pose);
     return short;
   }

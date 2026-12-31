@@ -257,6 +257,21 @@ describe('when they are compiled', () => {
     picture();
     expect(pass.draw).toHaveBeenCalledTimes(3);
     expect(atOnce).toEqual([]);
+    /* Told to spend less while they are there, their own picture is a quarter as wide as the frame from the next one on, and nothing else is made anew. */
+    const made = vi.spyOn(device, 'createTexture');
+    clouds.tune({ resolution: 0.25 });
+    picture();
+    const sizes = (made.mock.calls as unknown as [{ size: Iterable<number> }][]).map(([one]) =>
+      Array.from(one.size).slice(0, 2),
+    );
+    expect(sizes).toEqual([
+      [200, 150],
+      [200, 150],
+    ]);
+    clouds.tune({ fineness: 0.5 });
+    picture();
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(atOnce).toEqual([]);
   });
 });
 

@@ -109,9 +109,21 @@ slowest: `phone` tells the same from there.
 npx driftengine watch --act run --as running
 ```
 
-This plays everything your people do, at 30, 60 and 144 pictures a second and begun from several moments of a
-stride, and tells what nobody does: a foot that slides while it stands, a hand that leaps, a knee that bends the wrong way.
-Each finding has a strip of pictures. It needs `figures`, and [people in a
+This plays everything your people do, at 30, 60 and 144 pictures a second, at 8 to 20 as a machine draws that does not
+keep up, and begun from several moments of a stride, and tells what nobody does: a foot that slides while it stands, a hand that leaps, a knee that bends the wrong way.
+Each finding has a strip of pictures. With `--bare` it makes none, and tells the game so before its first line: a game that
+asks `isBare()` leaves out what is only looked at, its level's models, light and hair, and a run takes a fraction of the time. `if (!isBare()) await loadLevel()` is all there is to it, with
+`isBare` from `@driftengine/core`.
+
+The ground people walk on has to be there all the same.
+
+Each act is played alone and then all of them one after another in two orders, since what somebody did before changes how
+the next one comes out. A figure whose `isStill` answers true may not stir at all in that moment.
+
+Somebody with a gun says what they aim with `aims` in their figure: the end of the barrel, which way it points, what it is
+aimed at, and how many shots went out of it. A shot that goes off while the gun is beside somebody's leg is told then, and so
+is a gun that is held on something and points past it. Take the barrel from the pose as it is drawn, after the last thing that
+moves a hand: a rule that keeps hands out of a body and runs later leaves the gun where the hand was. The command needs `figures`, and [people in a
 world](../simulation/people-in-a-world.md) shows how to tell them.
 
 ## Every screen, every language

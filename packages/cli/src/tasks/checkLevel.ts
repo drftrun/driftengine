@@ -3,10 +3,12 @@ import path from 'node:path';
 import { type LevelSolids, solidsIn } from '@driftengine/assets';
 import { writeWhole } from '../cache.ts';
 import { encoded, sheetOf } from '../game/sheet.ts';
-import { type Found, type LevelTriangles, MOST_PIECED, checkLevel } from '../level/check.ts';
+import { type Found, type LevelTriangles, MOST_PIECED, Sight, checkLevel } from '../level/check.ts';
+import { reachedFrom } from '../level/reach.ts';
 import { asLevel, placesIn } from '../level/read.ts';
 import { type SaidSun, strangeSuns, sunsIn } from '../level/suns.ts';
 import { openAsset, openModel } from '../model/disk.ts';
+import type { Triple } from '../model/step.ts';
 import { photographed } from '../model/pictures.ts';
 import { Refusal, defineTask } from '../task.ts';
 import { say, warn } from '../voice.ts';
@@ -20,6 +22,7 @@ export const checkLevelTask = defineTask({
     'driftengine check-level town.drft --stand places.json --also water.json --leave "bird*" "fern*" -o worst.png',
     'driftengine check-level square.drft --also cellar.drft --sun 0.4,0.7,-0.5',
     'driftengine check-level town.drft --closed',
+    'driftengine check-level town.drft --stand spawns.json --reach --camera 3.5',
   ],
   notes: [
     'It looks a full turn from everywhere somebody can stand, and ends with 1 where a player would call something broken.',
@@ -30,6 +33,23 @@ export const checkLevelTask = defineTask({
     stand: {
       kind: 'text',
       about: 'A file of places to look from: found over the ground where left out',
+    },
+    reach: {
+      kind: 'flag',
+      about: 'From everywhere they get to out of the places of --stand: they walk, drop and climb',
+    },
+    climb: {
+      kind: 'number',
+      least: 0,
+      most: 20,
+      about: 'With --reach: how high they get in one go, in metres: 0.5 where left out',
+    },
+    camera: {
+      kind: 'number',
+      least: 0.5,
+      most: 50,
+      about:
+        'How far behind them the camera is, in metres: it is looked from there as well, eight ways',
     },
     eyes: {
       kind: 'number',
@@ -72,11 +92,30 @@ export const checkLevelTask = defineTask({
       most = 30,
       out,
       sun,
+      reach = false,
+      climb = 0.5,
+      camera,
     } = options;
+    if (reach && stand === undefined)
+      throw new Refusal('It is not said where they begin', {
+        fix: '--stand spawns.json, with the places the game puts somebody at',
+      });
     const began = performance.now();
     const level = await asLevel([named, ...also], root);
     const bumped = await solidsFor(named, options.solids, root);
     const suns = await sunsOf([named, ...also], sun, root);
+    let from: readonly Triple[] | undefined =
+      stand === undefined ? undefined : placesIn(path.resolve(root, stand), stand);
+    if (reach && from !== undefined) {
+      const { places: got, isCut } = reachedFrom(new Sight(bumped ?? level), from, climb);
+      if (got.length === 0)
+        throw new Refusal(`Nobody stands at any of the ${from.length} places of ${stand}`, {
+          fix: 'They are the feet, over something that holds: the level and the places have to come from one build',
+        });
+      if (isCut)
+        say('  The level goes on farther than is gone through: begin in more places of it');
+      from = got;
+    }
     const {
       found: seen,
       places,
@@ -85,7 +124,8 @@ export const checkLevelTask = defineTask({
       eyes,
       closed,
       leave,
-      ...(stand === undefined ? {} : { stand: placesIn(path.resolve(root, stand), stand) }),
+      ...(from === undefined ? {} : { stand: from }),
+      ...(camera === undefined ? {} : { camera }),
       ...(bumped === null ? {} : { solids: bumped }),
       shadows: level.shadows,
     });

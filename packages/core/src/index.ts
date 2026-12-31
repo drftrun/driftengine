@@ -124,8 +124,8 @@ export type { SkyAir, Skylight } from './environment/skylight.ts';
  * by hand, lit by whatever light the caller names and shading the world under them. Apart from the renderer, so
  * a game that draws none pays nothing for them.
  */
-export { Clouds } from './render/clouds/clouds.ts';
-export type { CloudOptions, CloudRenderer } from './render/clouds/clouds.ts';
+export { CLOUD_LEVELS, Clouds } from './render/clouds/clouds.ts';
+export type { CloudDetail, CloudOptions, CloudRenderer } from './render/clouds/clouds.ts';
 export { buildCloudNoise } from './render/clouds/cloudNoise.ts';
 export type { CloudNoise } from './render/clouds/cloudNoise.ts';
 export type { CloudCover, CloudFrame, CloudLayer } from './render/clouds/cloudState.ts';
@@ -304,6 +304,9 @@ export type {
  * take one.
  */
 export { createRenderer } from './render/backend/createRenderer.ts';
+export { keepRenderer } from './render/keepRenderer.ts';
+export type { LostPicture } from './render/pictureCheck.ts';
+export type { EndsPicture, KeepRendererOptions } from './render/keepRenderer.ts';
 /* Its WebGPU half fetched early, for a page that loads its game late. */
 export { preloadBackend } from './render/backend/preload.ts';
 /*
@@ -1468,8 +1471,9 @@ export {
 export type { FreezableWorld, FrozenCell, FrozenCells } from './world/freeze.ts';
 export { HLOD_NONE, HlodSet, createHlodDraws, projectionScaleOf } from './world/hlod.ts';
 export type { HlodDraws, HlodOptions } from './world/hlod.ts';
-export { forTools } from './forTools.ts';
+export { forTools, isBare } from './forTools.ts';
 export type {
+  ToolAim,
   GameForTools,
   ToolAct,
   ToolBox,

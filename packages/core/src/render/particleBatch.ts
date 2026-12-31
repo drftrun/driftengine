@@ -147,7 +147,7 @@ export interface ParticleBatchOptions {
   /** How far past white a spark's core may go. Ignored by the smoke and mote materials. */
   coreGain?: number;
   /**
-   * Whether the medium's fog and underwater tint reach this pool. Ignored by the spark and
+   * Whether the medium's fog and underwater tint reach this pool: for `'mote'` and `'sprite'`. Ignored by the spark and
    * smoke materials, which stay unconditionally fogged — a real ember and real grit belong in
    * the same haze as the rest of the world, matching every particle drawn before this option
    * existed. Defaults to false, because a caller reaching for `'mote'` over `'spark'`/`'smoke'`

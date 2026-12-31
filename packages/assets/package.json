@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/assets",
-  "version": "4.34.0",
+  "version": "4.35.0",
   "description": "Model readers and the streaming loader for the .drft container",
   "license": "Apache-2.0",
   "type": "module",
@@ -16,6 +16,11 @@
       "drift-source": "./src/bcWorkers.ts",
       "types": "./dist/bcWorkers.d.ts",
       "default": "./dist/bcWorkers.js"
+    },
+    "./drftWorkers": {
+      "drift-source": "./src/drftWorkers.ts",
+      "types": "./dist/drftWorkers.d.ts",
+      "default": "./dist/drftWorkers.js"
     },
     "./pictureWorkers": {
       "drift-source": "./src/pictureWorkers.ts",
@@ -41,11 +46,11 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@driftengine/drft": "^4.34.0",
+    "@driftengine/drft": "^4.35.0",
     "@driftengine/texture": "^4.21.0"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.34.0"
+    "@driftengine/core": "^4.35.0"
   },
   "author": "Drift Technologies",
   "repository": {

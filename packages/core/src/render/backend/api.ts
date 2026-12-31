@@ -1172,8 +1172,16 @@ export type RendererApi = Omit<
    * The mesh must have been created with `{ dynamic: true }`. That is not ceremony — it decides
    * the buffer hint on one backend and what has to be kept on the other, and a mesh that never
    * deforms should pay for neither.
+   *
+   * `bounds` is the box it is in now, for whoever knows it: it is what the mesh is culled by, and it is measured over all of the positions,
+   * twice, where it is left out. One that is too small has the mesh culled while it is still seen.
    */
-  updateMesh(mesh: MeshHandle, positions: Float32Array, normals?: Float32Array): void;
+  updateMesh(
+    mesh: MeshHandle,
+    positions: Float32Array,
+    normals?: Float32Array,
+    bounds?: Bounds,
+  ): void;
 
   /**
    * Rewrite a mesh's colours, three floats a vertex, linear as `MeshData.colors` is.

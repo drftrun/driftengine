@@ -90,9 +90,11 @@ test('THE INTERPRETER EVALUATES ITS NETWORKS WITH THE ONE EVALUATOR, not a copy 
    * conventions — the thing `inference.ts` names as what this engine refuses — and would add to
    * the count.
    */
-  const signature = /current\[i\] \* \w+Weight\(/g;
-  const shared = networkWgsl({ name: 'decodeNet', scalar: 'f32', width: 16, hidden: 2 });
-  expect((DECODE_WGSL.match(signature) ?? []).length).toBe((shared.match(signature) ?? []).length);
+  const signature = /\[i % 4u\] \* \w+Weight\(/g;
+  const shared = networkWgsl({ name: 'decodeNet', scalar: 'f32', width: 16, hidden: 2, ends: 4 });
+  /* Once: a second loop beside it is what a phone's compiler refused. */
+  expect(shared.match(signature)).toHaveLength(1);
+  expect(DECODE_WGSL.match(signature)).toHaveLength(1);
   expect(DECODE_WGSL).toContain(shared);
   expect(DECODE_WGSL).toContain('fn decodeNetWeight(index: u32) -> f32');
 });

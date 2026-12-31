@@ -6,7 +6,9 @@
  * hills, and their shadows cross the ground on the same wind that carries them.
  */
 import {
+  CLOUD_LEVELS,
   Clouds,
+  LevelGovernor,
   MeshBuilder,
   SceneNode,
   createEnvironment,
@@ -41,7 +43,14 @@ const SKIES: Record<string, CloudCover> = {
 
 // #region make
 /* Both are a few hundred milliseconds of arithmetic, so both are worked out while the page draws. */
-const clouds = new Clouds(renderer, { noise: cloudNoiseInWorker() });
+const start = matchMedia('(pointer: coarse)').matches ? 1 : CLOUD_LEVELS.length - 1;
+const clouds = new Clouds(renderer, { noise: cloudNoiseInWorker(), ...CLOUD_LEVELS[start] });
+/* They cost more than all else in a sky, so they are what is given up where a machine does not hold them. */
+const levels = new LevelGovernor({
+  levels: CLOUD_LEVELS.length,
+  start,
+  apply: (level) => clouds.tune(CLOUD_LEVELS[level] ?? {}),
+});
 const air: SkyAir = {
   table: await airTableInWorker({ altitude: 400 }),
   sunlight: [4, 4, 4],
@@ -151,6 +160,7 @@ const weather = {
 const WIND: Vec3 = [9, 0, 4];
 let height = 48;
 let up = VIEWS['under']?.[0] ?? 360;
+let drawnAt = performance.now();
 
 stage.run({
   simulate(dt) {
@@ -162,6 +172,9 @@ stage.run({
     up += ((VIEWS[view]?.[0] ?? 360) - up) * ease;
   },
   render() {
+    const now = performance.now();
+    levels.observe((now - drawnAt) / 1000, null, document.hidden);
+    drawnAt = now;
     const angle = (height * Math.PI) / 180;
     sunDir[0] = Math.cos(angle) * 0.6;
     sunDir[1] = Math.sin(angle);

@@ -47,6 +47,8 @@ export interface ToolFigure {
   at(): ArrayLike<number>;
   /** On their feet: not in the air, not lying. Always, where absent. */
   stands?(): boolean;
+  /** They hold still now, standing or on a knee, and have come to it: then nothing of them may stir. Never, where absent. */
+  isStill?(): boolean;
   /** They were put somewhere else since the last picture. */
   isCut?(): boolean;
   /** The pose before anything was done to it. */
@@ -54,8 +56,21 @@ export interface ToolFigure {
   readonly limits?: unknown;
   readonly touch?: unknown;
   readonly ground?: unknown;
+  /**
+   * What they aim now, in the world: the end of its barrel, which way that points, what it is aimed at or null, and how many shots went out of it so far. Of the pose as it is drawn, after the last thing that moves a hand. A shot that goes off beside that is told, and a barrel that is held on something and
+   * points elsewhere.
+   */
+  aims?(): readonly ToolAim[];
   /** Joints that nothing is asked of, each with what hangs from it: cloth and hair, which follow what they hang from. */
   readonly leaves?: readonly (string | number)[];
+}
+/** One thing somebody aims, a gun or a bow, as `aims` of a `ToolFigure` tells it. */
+export interface ToolAim {
+  readonly name: string;
+  readonly from: ArrayLike<number>;
+  readonly way: ArrayLike<number>;
+  readonly at: ArrayLike<number> | null;
+  readonly shots?: number;
 }
 /** How one joint is, in the terms its clip has. */
 export interface ToolPose {
@@ -117,6 +132,15 @@ export interface GameForTools {
   readonly qualities?: readonly string[];
   quality?(name: string): void | Promise<void>;
 }
+
+/**
+ * Whether a tool runs the game for its figures and its rules alone, and looks at no picture of it: `watch --bare`, and `play` with `bare`.
+ *
+ * **Most of what a check waits for is what it never looks at**: a place that loads, light, hair, shaders. A game that asks this leaves all of that out, and is the same game but for what is drawn: whoever walks, walks on the same ground. It is
+ * false in a game nobody checks, and says the same from the first line of a page to the last.
+ */
+export const isBare = (): boolean =>
+  (globalThis as { __driftengineBare?: boolean }).__driftengineBare === true;
 
 /** Tell the tools about the game. The last one told is the one they have. */
 export function forTools(game: GameForTools): void {

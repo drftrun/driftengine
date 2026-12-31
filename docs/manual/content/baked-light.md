@@ -18,7 +18,7 @@ npx driftengine light level.drft --lights lights.json -o public/level.drft
 ```
 
 No other program is needed, and no graphics card. The tracing runs on all of your processor's threads
-but one. The package that does it, `@driftengine/light`, is 33.3 KB gzipped and never part of a game.
+but one. The package that does it, `@driftengine/light`, is 34.8 KB gzipped and never part of a game.
 
 ## What shines
 
@@ -42,10 +42,17 @@ the same lamp in the game:
 - **`sky`** is two colours, or a `picture` in `.hdr` or `.exr` with a `strength`.
 - **`lamps`** take a `group`, whose light is kept apart from the others for as long as you look for
   the look of a place. `panels` are lamps that are surfaces, such as a window or a strip of light.
+- **`falloff`** is how a lamp fades with distance. Where nothing is said it is as the engine's own lamps
+  do, evenly down to nothing at their `radius`: a lamp with a radius of 60 metres hardly fades across a
+  room. Lamps carried over from Blender and most other programs are meant for `"falloff": "inverseSquare"`,
+  where the radius is only how far their light is followed.
 - **`openings`** are doors and windows that light comes in by. Rays are sent at them, so a room
   with one small window has less grain for as many of them.
 - **`meshes`** goes by the name of an object or of its material. `density` is how much finer than the
   rest it is, and a `role` of `around` shades and gives light back without getting any.
+
+Thin sand or snow over a floor is left where it lies. Where it runs out and the floor looks through,
+what lies buried takes its light from beside it; lifted for the bake, it would shade the floor instead.
 
 `--around street.drft` has a level beside this one take part in the same way, and `--only door.drft`
 is there for the bake alone: a door that is shut while it is traced.
@@ -56,8 +63,10 @@ is there for the bake alone: a door that is shut while it is traced.
 npx driftengine light level.drft --lights lights.json --rays 32 --density 6
 ```
 
-This is grainy and takes seconds. `--rays` is how sure it is, 256 where nothing is said, and
-twice as sure takes four times as long. `--density` is how fine, in texels a metre: 12 shows the shadow
+This is grainy and takes seconds. The grain is smoothed away, and with so few rays small surfaces are
+smoothed whole: in a wall of separate stones each comes out evenly lit, one lighter and the next darker,
+like a chessboard. That is the preview and not the level, and a bake for good has the light run across
+them. `--rays` is how sure it is, 256 where nothing is said, and twice as sure takes four times as long. `--density` is how fine, in texels a metre: 12 shows the shadow
 of a chair, and a floor under small things may want 24.
 
 While you move walls about, `--changed` traces only what changed since the last bake, with what is
@@ -190,7 +199,14 @@ export const lightEverywhere = (renderer: RendererApi) => renderer.setAmbientSH(
 
 `createLightSampler` answers with the nearest four of them, each by how near it is. It does not know
 walls: where two rooms of very different light share a thin one, set the places closer with
-`--samples 0.7`, or list them yourself under `samples` in the lights.
+`--samples 0.7`. In a shaft or on a stair, where there is no floor to go by, list them yourself in the lights:
+
+```json
+{ "samples": { "at": [[2, 1.6, 4], [2, 4.6, 4], [2, 7.6, 4]] } }
+```
+
+A level baked with `--samples none` keeps no light for anything that moves: a door, a person and a heap of sand that
+slides are then lit by the frame alone, and are dark among lit walls.
 
 ## When something was moved
 

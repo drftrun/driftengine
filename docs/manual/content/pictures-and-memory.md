@@ -36,7 +36,8 @@ they come back when there is room again. Pictures inside a `.drft` go the same w
 
 `MemoryCare` says what the budget is on this device. It also keeps note of how much is held while the game runs,
 and where the last run was gone in the middle of play with a lot in its hands, the next one starts with half.
-Five runs that end in order give the half back.
+Five runs that end in order give the half back. `care.watch(document)` hears when a page is put away, closed or taken
+out of the page it is a frame of. Without it every run looks like one that was gone in the middle.
 
 Packing takes a moment for each picture. To have it done beforehand, for computers and for phones:
 

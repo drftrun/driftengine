@@ -1,5 +1,230 @@
 [
   {
+    "version": "4.35.0",
+    "date": "2026-12-31",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/light",
+      "@driftengine/mcp",
+      "@driftengine/ui2d"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "`solveTwoBone` turned a limb by up to 173 degrees between two pictures where it was bent by ten to twenty degrees and its pole lay right opposite, which came with 4.34.0. Where the two answers meet is now a bend that no joint has. Whoever sends limbs with it should take this release.",
+        "short": "No arm and no leg turns about itself from one picture to the next where it is a little bent and its pole is right opposite."
+      },
+      {
+        "kind": "fixed",
+        "text": "The shadows of what moves went by the environment that was bound last in a frame. A picture that ended with one of no sun, a bank of dust or a second scene, left everybody's shadow where they had stood. They go by all of the environments a frame is drawn with now, on both backends.",
+        "short": "Moving shadows go by every light a frame is drawn with, and not by the last one alone."
+      },
+      {
+        "kind": "fixed",
+        "text": "The GPU-driven path had baked light in its program for every scene, which cost a phone seven to eight percent of a frame. It is left out where no mesh wears any.",
+        "short": "The path for large worlds costs a phone no more than it did in 4.33.0."
+      },
+      {
+        "kind": "fixed",
+        "text": "Above 4.19 million pixels the GPU-driven path asked a device for more work in one direction than any takes, and nothing was drawn: a screen of 3840 by 2160 stayed black. It is asked for in rows now, and the same colours were measured at 1280 by 720 and at 3840 by 2160.",
+        "short": "Scenes on the path for large worlds are drawn at 3840 by 2160, where nothing was."
+      },
+      {
+        "kind": "fixed",
+        "text": "A phone with an Adreno 740 refused the shader that draws glass on the GPU-driven path, so panes were missing there and everything else was drawn. The small networks of a DriftTexture are written in a form it takes, with the same arithmetic in the same order.",
+        "short": "Glass on the path for large worlds shows on phones whose driver refused its shader."
+      },
+      {
+        "kind": "changed",
+        "text": "On WebGPU the sun's shadow map is read four texels at a time where it was read one by one. The picture is the same. A small lit scene takes a phone of 2023 a third less of its graphics card, and one with three people in it an eighth less.",
+        "short": "WebGPU reads the sun's shadows four at a time: the same picture, and up to a third less work a frame on a phone."
+      },
+      {
+        "kind": "changed",
+        "text": "A table of numbers in a WebGPU shader was filled again each time one of them was read. It is there once now, and a scene of lamps on a phone went from 35 to 45 pictures a second.",
+        "short": "Tables in generated shaders are written once: a scene of many lamps costs a phone a fifth less."
+      },
+      {
+        "kind": "added",
+        "text": "`clouds.tune({ resolution, fineness })` changes what is spent on clouds from the next frame, and `CLOUD_LEVELS` has four pairs of both for a `LevelGovernor` or a menu. A sky full of clouds ran at 20 pictures a second on a phone of 2023 and runs at 60 on the second of them, and looks all but the same.",
+        "short": "Clouds can be tuned while a game runs, with four levels ready: 60 pictures a second on a phone that had 20."
+      },
+      {
+        "kind": "added",
+        "text": "`keepRenderer(canvas, quality, build)` makes the renderer, calls the function that builds your picture, and does both again each time the graphics card was lost and is back. `renderer.onContextRestored` says on WebGPU as well when a new renderer can be made, and a WebGL2 renderer that was lost stays so: it drew on with what was gone, one flat colour for good. A game made of files goes on where it was by itself.",
+        "short": "`keepRenderer` builds the picture again when the graphics card was taken away, on both backends."
+      },
+      {
+        "kind": "added",
+        "text": "On WebGL2 each surface picture and page of baked light is read back now and then and compared with what was put there, and all of them once the page was away. One that is no longer what it was is filled again. `renderer.imageFault` says it, `renderer.onPictureLost` tells you of each, and `await renderer.checkPictures()` asks all of them now. It was made for a phone that showed black stones after an hour. What did that to them is not known.",
+        "short": "Pictures on the card are looked at again while a game runs on WebGL2, and put back where one was lost."
+      },
+      {
+        "kind": "fixed",
+        "text": "Light that only grazes a slanted face left single bright dots on it, worst on bevelled stones. The direction light comes from is kept whole and stays in the plane of each face as it is smoothed over an edge, and light that was traced before is put right as it is graded.",
+        "short": "No bright dots on slanted and bevelled faces in baked light."
+      },
+      {
+        "kind": "fixed",
+        "text": "A path that ended right beside a small bright lamp could make one place several times too bright, on a page and most of all for what moves in the air. Light that comes by way of a surface counts for at most two hundred times what the other rays of its place say. In a room that is lit by one bright panel alone that is about three percent darker.",
+        "short": "One lucky ray no longer decides how bright a baked place is."
+      },
+      {
+        "kind": "changed",
+        "text": "`driftengine light` keeps light to within half of a hundredth of what it is, which nobody sees, and its pages are a third to a half smaller. `--exact` keeps them to the last bit and `--smallest` packs them once more.",
+        "short": "Pages of baked light are a third to a half smaller; `--exact` keeps every bit."
+      },
+      {
+        "kind": "changed",
+        "text": "A grade for many rooms is taken for a level that has not all of its parts, with a warning. `--parts` answers a folder in words. A level that keeps no light for what moves says so at the end, and the lights file may name places of your own to measure light at.",
+        "short": "`driftengine light` warns of a part that is not there instead of refusing, and says when what moves gets no light."
+      },
+      {
+        "kind": "added",
+        "text": "Rules turn somebody round in a fifth of a second, and both of their feet whirled under them. With `turns: 540` in the options of `PersonBody` they are drawn on their way round, in degrees a second at most, while the game has them there already, and their feet step under it.",
+        "short": "`turns` draws somebody turning as fast as a person does where the rules turn them faster."
+      },
+      {
+        "kind": "fixed",
+        "text": "A foot in the air came down from its highest in a single picture when its body stopped dead, and its heel leapt by five centimetres. How high it is counts for how long it takes now.",
+        "short": "Whoever stops dead out of a walk sets their foot down over some pictures and not in one."
+      },
+      {
+        "kind": "changed",
+        "text": "Behind somebody who climbs, a leg was out quite straight by the time its foot was taken up to the next step, and its knee leapt. It comes to being straight over twice as much of its length. Over twelve walks at four paces the worst leap of a knee went from 104 to 69 millimetres.",
+        "short": "Knees go evenly on stairs: the worst leap over twelve walks is a third smaller."
+      },
+      {
+        "kind": "added",
+        "text": "Blended joint by joint, an arm went through whatever lay between two poses. `LimbBlend` goes by where its hand and its elbow are and solves the arm once.",
+        "short": "`LimbBlend` takes an arm from one pose into another by where its hand and elbow are."
+      },
+      {
+        "kind": "added",
+        "text": "A holster, a bag or a belt with pouches is given with the joint it is on, and hands that are kept out of a body are kept out of that as well.",
+        "short": "`wornThings`: what somebody has on them is as solid as they are, so hands go round it."
+      },
+      {
+        "kind": "added",
+        "text": "An arm that is nearly straight says little of where its elbow points. `fold` on `LedLimb` and `OntoMark` says it, in the space of its upper bone.",
+        "short": "A limb that is led or put onto a mark may be told which way it folds while it is all but straight."
+      },
+      {
+        "kind": "added",
+        "text": "`fitPair` takes `lands: [{ by, joint, at }]`: that hand, knee or shoulder is on the other one at that moment where it was as the two were recorded. Drawn out of each other without it, 13 of 26 blows no longer reached whom they were meant for, and one does not now. `landed` says how far each is off, and with `reach` one lands all the same that missed as it was recorded. `driftengine motion` takes the same.",
+        "short": "Two people who are fitted to each other: a blow lands where it did, with `lands`."
+      },
+      {
+        "kind": "changed",
+        "text": "`fitPair` looks for the way out over all of a movement at once, where it went along the line between two trunks: over a shoulder that is up, and round somebody who is bent it is past them. What holds comes before a leg. Over sixteen throws two bodies were in each other a quarter as much as they were recorded, and nearly every hand arrives.",
+        "short": "Two people who are fitted are drawn out of each other by the best way through all of a movement."
+      },
+      {
+        "kind": "fixed",
+        "text": "In a movement that `fitPair` made, a hand with nothing to do was drawn back to its own shoulder and stood beside a head for a third of a second. It goes up by no more than a hand's breadth now. And an arm that was on the other side of somebody in the next picture goes over by where it was recorded.",
+        "short": "Idle hands stay low while they are kept out of somebody, and no arm changes sides in one picture."
+      },
+      {
+        "kind": "fixed",
+        "text": "A hand says where it is and its elbow may be anywhere on a circle, and what `fitPair` chose for one picture was on one side and for the next on the other. An elbow goes round over some pictures now with its hand where it was, a hand that holds nothing goes the straight way beside the trunk, and an arm comes to a hold and leaves it by where its hand and elbow are. In eight throws 21 leaps became 6, and none of them is over 20 centimetres.",
+        "short": "Elbows and free hands of two who are fitted go evenly, where one was elsewhere in the next picture."
+      },
+      {
+        "kind": "fixed",
+        "text": "It listened for `visibilitychange` alone, and a frame that is taken out of its page says `pagehide` and nothing else: a run that ended in order looked like one that was gone in the middle of play, and the next one had half of the memory for its pictures. It listens for both now, on the page's own window.",
+        "short": "`MemoryCare.watch` hears a page that is closed or taken away while it is looked at."
+      },
+      {
+        "kind": "fixed",
+        "text": "Where a limb was last outside of whom it was kept off, which way it came out and how its hand was turned stayed after `forget()`, so an arm that is in somebody from the first picture on was drawn from where it had been at the end of the time before. In `fitPair` each attempt began where the last one ended, and a hand that held in one of them was 20 centimetres off in the one that was taken.",
+        "short": "`BodyTouch.forget` forgets all of it: the same movement gone over again comes out the same."
+      },
+      {
+        "kind": "changed",
+        "text": "One way round was chosen for all the time two legs were in each other. A dozen moments a second are asked now, and the cheapest path through all of them is taken. In six throws a leg was deep in the other one in 291 pictures where it was in 467. A leg that somebody has hold of does not go out of that hand for it. Not all of them are out: what is left is mostly a thigh against a trunk.",
+        "short": "Legs of two who are fitted go round each other by a path through the whole movement."
+      },
+      {
+        "kind": "added",
+        "text": "The same throw fitted to forty pairs of bodies is nearly the same movement forty times. `clipChanges` tells one as what differs from another, in whole numbers, and `clipWithChanges` puts it together again: five throws for two people are 75 KB.",
+        "short": "`clipChanges` keeps a movement as what is otherwise in it than in another one."
+      },
+      {
+        "kind": "fixed",
+        "text": "Cloth was lifted off the skin by all of its room, and between two thighs there is less than twice that. So each leg of a pair of trousers went through the other, and a light spot was seen at the fork. Cloth takes at most half of what is free before it.",
+        "short": "The two legs of trousers from `driftengine model` no longer go through each other at the fork."
+      },
+      {
+        "kind": "added",
+        "text": "`--smallest` packs a `.drft` once more by what repeats in it, its shape normals and tables among it: one person went from 4.3 to 2.6 MB, below what the same model takes as a `.glb`. Tables of a game's own are told by their columns. Such a file is of container format 1.32 and is refused by a reader before 4.35.0; files made without it are read as before.",
+        "short": "`driftengine bake --smallest`: files a sixth to a half smaller again, for games that take 4.35.0."
+      },
+      {
+        "kind": "changed",
+        "text": "What a packed `.drft` is told in is taken apart two to four times as fast, with the same bytes. Most of what loading a large place costs a page is that.",
+        "short": "Packed models are read two to four times as fast."
+      },
+      {
+        "kind": "added",
+        "text": "`spawnDrftWorker` of `@driftengine/assets/drftWorkers` and `DrftAside` read a file in a worker. A page was held for 9 milliseconds where it was held for 158.",
+        "short": "A `.drft` can be read beside the page's own thread."
+      },
+      {
+        "kind": "changed",
+        "text": "It says which parts have their vertices in another order than they came in, and `--keep-order` leaves them. A file that came out larger than the `.glb` it was made of says why, and what to leave out. `drftAsModel` always answers with lists of skins and movements, empty where there are none.",
+        "short": "`driftengine bake` says what comes back to the last bit and what was rounded, and why a file grew."
+      },
+      {
+        "kind": "changed",
+        "text": "`moveShell` takes half the time and says the box it is in as it goes. `updateMesh` takes that as `bounds`, so nothing is measured again, and a mesh that only casts needs no normals. Lamps are sent to hair only when they changed.",
+        "short": "Hair that moves costs the processor half as much for its shadow."
+      },
+      {
+        "kind": "added",
+        "text": "What a project checks is in `driftengine.checks.json`, each one of the engine's commands or any other. `--learn` keeps what is found now as known, whatever its numbers are, and from then on only what is new stops the run. The check that found something the last time goes first, and then the quickest.",
+        "short": "`driftengine check` runs all of a project's checks and stops at the first that finds something new."
+      },
+      {
+        "kind": "added",
+        "text": "It tells each fault once, by the joint that made it, before the strips of pictures come. All acts are played one after another in two orders as well as each alone, and at 8, 11, 15 and 20 pictures a second as a slow machine draws. Somebody who holds still may not stir: say so with `isStill` in their figure.",
+        "short": "`driftengine watch` plays people at 8 to 20 pictures a second too, in two orders, and each fault is told once."
+      },
+      {
+        "kind": "added",
+        "text": "Say with `aims` in a figure where a barrel is, which way it points, what it is aimed at and how many shots went out of it. A shot that goes off more than four degrees beside that is told, and so is a barrel that is held on something and points past it.",
+        "short": "`driftengine watch` tells of a shot that goes off beside what it was aimed at."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine watch --bare`, and `play` of the agents' server with `bare`, tell the game before its first line that nobody looks at it. A game that asks `isBare()` leaves out its models, light and hair, and a run takes a fraction of the time.",
+        "short": "`isBare()`: a check may run a game for its people and rules alone, with nothing drawn."
+      },
+      {
+        "kind": "added",
+        "text": "`--reach` begins at the places the game puts somebody at and goes wherever they can walk and `--climb`, and tells of holes and falls there. `--camera` looks round from each of those places as a camera behind them does, and tells where it is inside of something.",
+        "short": "`driftengine check-level` walks everywhere somebody gets to, and looks from the camera behind them."
+      },
+      {
+        "kind": "added",
+        "text": "It compared two `.drft` files alone. It reads every format the engine reads now, with joints, movements, face shapes and size, and says whether anything was lost.",
+        "short": "`driftengine diff` holds any two models beside each other, an old `.glb` and its `.drft` too."
+      },
+      {
+        "kind": "fixed",
+        "text": "They began at the first canvas there was, which may be a loading screen's. They wait until the game has told them of itself, and look at once at one that never does. The clock stands from the very beginning of a page, so a picture is of the same moment each time.",
+        "short": "`driftengine shoot`, `freeze` and `watch` wait for a game behind its loading screen, and see the same moment each time."
+      }
+    ]
+  },
+  {
     "version": "4.34.0",
     "date": "2026-12-30",
     "packages": [

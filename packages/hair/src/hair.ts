@@ -113,6 +113,9 @@ export class Hair {
   private readonly hairs: Hairs;
   private readonly places: number;
   private readonly frame = new HairFrame();
+  /** What was said of the lamps last, and to which buffer. */
+  private readonly lampsSent = new Float32Array(this.frame.lampFloats.length);
+  private lampsSentTo: GPUBuffer | null = null;
   private readonly lockRows: Float32Array;
   /** How far the guides have gone, where the rest go after them. */
   private gone = new Float32Array(0);
@@ -482,7 +485,13 @@ export class Hair {
     this.frame.clip(made.correction, ctx.jitter);
     const isLit = !this.frame.hasTurned() && !hasMoved;
     device.queue.writeBuffer(made.frame, 0, floats as Float32Array<ArrayBuffer>);
-    device.queue.writeBuffer(made.lamps, 0, this.frame.lampFloats as Float32Array<ArrayBuffer>);
+    /* A lamp that stands says the same in every picture. */
+    const { lampFloats } = this.frame;
+    if (this.lampsSentTo !== made.lamps || lampFloats.some((x, i) => x !== this.lampsSent[i])) {
+      this.lampsSentTo = made.lamps;
+      this.lampsSent.set(lampFloats);
+      device.queue.writeBuffer(made.lamps, 0, lampFloats as Float32Array<ArrayBuffer>);
+    }
     const sun = ctx.sunShadow?.view ?? null;
     if (this.shadeGroup === null || this.shadedBy !== sun) {
       this.shadedBy = sun;

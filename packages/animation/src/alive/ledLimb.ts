@@ -13,6 +13,7 @@ import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import { settle } from '../settling.ts';
+import { kneePole } from './kneePole.ts';
 import type { JointRef } from './standing.ts';
 import { jointOf, places, standIn, turnInto, turns, within } from './standing.ts';
 
@@ -22,6 +23,11 @@ export interface LedJoints {
   readonly mid: JointRef;
   readonly tip: JointRef;
   readonly limits?: JointLimits;
+  /**
+   * Which way it folds, told in its first bone: for an elbow what is behind the upper arm, for a knee what is ahead of the thigh. **While it is all but straight nothing in it says so**: where its middle is then is
+   * a hair to one side or the other, and folded by that an arm turned over about its own length from one picture to the next. With this it is asked of the bone, and of where the middle is only as far as it is bent (`kneePole`).
+   */
+  readonly fold?: ArrayLike<number>;
 }
 /** Where it is held on a frame. One object may be kept and written to again. */
 export interface HeldBy {
@@ -55,19 +61,21 @@ export class LedLimb {
   private readonly mid: number;
   private readonly tip: number;
   private readonly limits: JointLimits | undefined;
+  private readonly fold: ArrayLike<number> | undefined;
   /** How far its end is moved, and how fast that goes. */
   private readonly off = new Float64Array(3);
   private readonly fast = new Float64Array(3);
 
   constructor(
     private readonly skeleton: Skeleton,
-    { root, mid, tip, limits }: LedJoints,
+    { root, mid, tip, limits, fold }: LedJoints,
   ) {
     const { joints } = skeleton;
     this.root = jointOf(joints, root);
     this.mid = jointOf(joints, mid);
     this.tip = jointOf(joints, tip);
     this.limits = limits;
+    this.fold = fold;
   }
 
   /** It is where it is animated at once. */
@@ -84,6 +92,7 @@ export class LedLimb {
     skeleton.applyPose(pose);
     /* Of a limb that is straight the pole is where its middle is, and it bends there. */
     readTwoBone(skeleton, root, mid, tip, from, pole);
+    if (this.fold !== undefined) kneePole(skeleton, root, mid, tip, this.fold, pole);
     wants.fill(0);
     const weight = held === null ? 0 : within(held.weight, 0, 1);
     if (held !== null && weight > 0) {

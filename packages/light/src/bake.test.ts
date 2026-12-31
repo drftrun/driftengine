@@ -113,6 +113,99 @@ test('A LAMP IS TOLD WITH WHERE IT COMES FROM: a stone that faces it is as brigh
   }
 });
 
+test.each([
+  ['a floor', 0],
+  ['a slope of 45 degrees', Math.PI / 4],
+  ['a slope of 30 degrees', Math.PI / 6],
+])(
+  'LIGHT THAT ONLY GRAZES LEAVES NO BRIGHT DOTS: %s, whose page says no more than a few times what it has',
+  async (_, slope) => {
+    const [c, s] = [Math.cos(slope), Math.sin(slope)];
+    /* A lamp five centimetres over it: at the far end its light comes in at half a degree. */
+    const over = (along: number, up: number): [number, number] => [
+      along * c - up * s,
+      along * s + up * c,
+    ];
+    const [x, y] = over(-1, 0.05);
+    const n = [-s, c, 0];
+    const baked = await bakeLight(
+      {
+        meshes: [{ mesh: sheet([0, 0, 0], [0, 0, 6], [6 * c, 6 * s, 0], [0, 0, 0]) }],
+        lamps: [{ x, y, z: 3, r: 40, g: 40, b: 40, radius: 20, sourceRadius: 0 }],
+      },
+      QUICK,
+    );
+    const { irradiance, direction } = baked.pages[0]!;
+    const word = new Float32Array(3);
+    let most = 0;
+    for (let t = 0; t < irradiance.length; t++) {
+      unpackRgb9e5(irradiance[t]!, word, 0);
+      if (word[0]! < 1e-6) continue;
+      const [dx, dy, dz, w] = [0, 1, 2, 3].map((at) => direction![t * 4 + at]! / 127.5 - 1);
+      /* What a small face that looks elsewhere gets of it at the worst, beside what the surface itself gets. */
+      const itself = dx! * n[0]! + dy! * n[1]! + w!;
+      most = Math.max(most, (Math.hypot(dx!, dy!, dz!) + w!) / Math.max(itself, 1e-6));
+    }
+    /* A stone that faces the lamp is brighter by a good deal, and by no more than a page can say. */
+    expect(most).toBeGreaterThan(4);
+    expect(most).toBeLessThan(16);
+    /* And the surface itself has what the lamp gives it, by the sine of how low that stands. */
+    const away = Math.hypot(4, 0.05);
+    const wanted = 40 * (1 - away / 20) ** 2 * (0.05 / away);
+    const has = on(baked, 0, 0.5, 0.5, n)[0]!;
+    expect(has / wanted).toBeGreaterThan(0.9);
+    expect(has / wanted).toBeLessThan(1.1);
+  },
+);
+
+test('WHERE LIGHT COMES FROM IS TOLD IN THE PLANE OF EACH FACE, also where it was smoothed over the edge of a bevelled stone', async () => {
+  /* A wall that goes over into a ledge in steps of 22 degrees, which are one surface to the light, under a sky and a lamp to one side. */
+  const faces = [0, 1, 2, 3, 4]
+    .map((step) => (step * Math.PI) / 8)
+    .map((turn) => ({
+      up: Math.cos(turn),
+      out: Math.sin(turn),
+    }));
+  const corners: [number, number][] = [[0, 0]];
+  for (const { up, out } of faces) {
+    const [x, y] = corners.at(-1)!;
+    corners.push([x + out * 0.6, y + up * 0.6]);
+  }
+  const meshes = faces.map(({ up, out }, i) => ({
+    mesh: sheet([corners[i]![0], corners[i]![1], 0], [0, 0, 3], [out * 0.6, up * 0.6, 0]),
+  }));
+  const { parts, pages } = await bakeLight(
+    {
+      meshes,
+      sky: { above: [1, 1, 1], below: [0.2, 0.2, 0.2] },
+      lamps: [{ x: -0.4, y: 0.2, z: 1.5, r: 3, g: 3, b: 3, radius: 6, sourceRadius: 0.05 }],
+    },
+    { ...QUICK, rays: 32 },
+  );
+  const { cells, light } = parts;
+  let out = 0;
+  for (const part of light)
+    for (let i = 0; i < cells.at.length; i++) {
+      const bright = part[i * 7]!;
+      if (bright < 1e-4) continue;
+      const along = [0, 1, 2].reduce(
+        (sum, c) => sum + part[i * 7 + 4 + c]! * cells.normals[i * 3 + c]!,
+        0,
+      );
+      out = Math.max(out, Math.abs(along) / bright);
+    }
+  expect(out).toBeLessThan(0.02);
+  /* So no page says more than its bound times what the face has, and a byte's rounding. */
+  let most = 0;
+  for (let i = 0; i < cells.at.length; i++) {
+    const d = pages[cells.page[i]!]!.direction!;
+    const by = [0, 1, 2, 3].map((c) => d[cells.at[i]! * 4 + c]! / 127.5 - 1);
+    const itself = [0, 1, 2].reduce((sum, c) => sum + by[c]! * cells.normals[i * 3 + c]!, by[3]!);
+    most = Math.max(most, 1 / Math.max(itself, 1e-6));
+  }
+  expect(most).toBeLessThan(9);
+});
+
 test('LIGHT DOES NOT COME UNDER A WALL: a floor goes on under it, and on the dark side it is dark up to the joint', async () => {
   const wall = room(0.12, 2, 6).map((one) => one.mesh);
   const block: BakeMesh[] = wall.map((mesh) => ({

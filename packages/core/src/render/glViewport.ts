@@ -22,6 +22,11 @@ export function setViewport(
   rect[3] = height;
 }
 
+/** The context was taken away, and what was set on it with it. */
+export function forgetViewport(gl: WebGL2RenderingContext): void {
+  rects.delete(gl);
+}
+
 /** `x, y, width, height` as last set. One array a context, rewritten in place. */
 export function viewportOf(gl: WebGL2RenderingContext): Int32Array {
   let rect = rects.get(gl);

@@ -1,3 +1,4 @@
+import { BIN_GROUP_SIZE, BIN_ROW_GROUPS } from '../../gpudriven/materialBin.ts';
 import { LIGHT_PAGES_WGSL } from '../../gpudriven/lightPages.ts';
 import { GPU_DRIVEN_VERTEX_FLOATS } from '../../gpudriven/sceneUpload.ts';
 import { EMISSIVE_SHADOW_SHARE, MIN_LOBE_ALPHA } from '../flat/lobes.ts';
@@ -534,6 +535,8 @@ ${decodeResourcesWgsl({ group: 0, latents: 14, clampSampler: 15, repeatSampler: 
 @group(0) @binding(19) var glassDepthMap: texture_depth_2d;
 @group(0) @binding(20) var glassTints: texture_2d<f32>;
 @group(0) @binding(21) var glassSampler: sampler;
+/* Whether any mesh wears baked light, said when the program is made: where none does, a phone's compiler leaves all of it out. It cost one a fifteenth of its frame. */
+override WEARS_LIGHT: bool = true;
 /* Every page of baked light, two layers each, or one dark texel: lightPages.ts. */
 @group(0) @binding(22) var lightPages: texture_2d_array<f32>;
 
@@ -642,8 +645,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let material = job.material;
   /* Past the end of this material's bin, which is the ordinary case: a bin is not a multiple of
      the group size, and a spare lane must do nothing rather than shade the last pixel again. */
-  if (id.x >= binCounts[material]) { return; }
-  let pixel = binPixels[binOffsets[material] + id.x];
+  let item = id.y * ${BIN_ROW_GROUPS * BIN_GROUP_SIZE}u + id.x;
+  if (item >= binCounts[material]) { return; }
+  let pixel = binPixels[binOffsets[material] + item];
   let packed = visibility[pixel];
   if (packed == VIS_EMPTY) { return; }
 
@@ -798,7 +802,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     litSurface.occlusion = occlusion;
   /* What was baked, and what of the frame's own light it holds: 1 the sun, 4 what comes from every side. A mesh with no place on a page has nought there. */
   let worn = u32(entry.glassTint.w);
-  let isLit = (worn & 255u) != 0u && vertices[i0 * VERTEX_FLOATS + 12u] != 0.0;
+  let isLit = WEARS_LIGHT && (worn & 255u) != 0u && vertices[i0 * VERTEX_FLOATS + 12u] != 0.0;
   let holds = select(0u, worn >> 8u, isLit);
   if (isLit) {
     let place = lightUvOf(i0) * weights.c.x + lightUvOf(i1) * weights.c.y + lightUvOf(i2) * weights.c.z;

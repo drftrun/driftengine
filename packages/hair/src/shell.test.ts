@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { boundsOfPositions, createBounds } from '@driftengine/core';
 import { hanging } from './fixture.ts';
 import { hairShell, moveShell } from './shell.ts';
 
@@ -27,6 +28,23 @@ describe('what stands in for hair in a shadow map', () => {
     moveShell(mesh, locks, { line, out: locks.out });
     expect(mesh.positions).toBe(kept);
     expect(mesh.positions[7 * 3 + 2]).toBeCloseTo(0.15, 6);
+  });
+
+  it('SAYS THE BOX IT IS IN AS IT GOES, with all of it in there and little beside it', () => {
+    const locks = hanging(16, 0.3, 4);
+    const mesh = hairShell(locks);
+    const line = locks.line.map((x, i) => x + Math.sin(i * 1.7) * 0.05);
+    const [said, is] = [createBounds(), createBounds()];
+    moveShell(mesh, locks, { line, out: locks.out }, undefined, said);
+    boundsOfPositions(mesh.positions, is);
+    for (let c = 0; c < 3; c += 1) {
+      expect(said.min[c]).toBeLessThanOrEqual((is.min[c] as number) + 1e-7);
+      expect(said.max[c]).toBeGreaterThanOrEqual((is.max[c] as number) - 1e-7);
+      /* By no more than half of the widest lock. */
+      expect((is.min[c] as number) - (said.min[c] as number)).toBeLessThan(0.0051);
+      expect((said.max[c] as number) - (is.max[c] as number)).toBeLessThan(0.0051);
+    }
+    expect(said.radius).toBeGreaterThanOrEqual(is.radius);
   });
 
   it('IS OF A FEW OF THEM WHERE THERE ARE THOUSANDS, each wider for those it stands for', () => {

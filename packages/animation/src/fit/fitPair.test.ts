@@ -259,6 +259,31 @@ describe('two who hold each other', () => {
     }
   });
 
+  it('WHAT HOLDS COMES BEFORE A LEG: with a boot in somebody they go out of each other as far as the hands on that back let them', () => {
+    /* A boot deep in them, and both hands on their back, which takes all of an arm. */
+    const throws = clipOf(2, (t) => {
+      const pose = standing();
+      const much = smooth(t / 0.8);
+      bent(pose, 'spine', X, 8 * much);
+      for (const side of ['left', 'right'] as const) bent(pose, `${side}UpperArm`, X, -80 * much);
+      bent(pose, 'rightThigh', X, -88 * much);
+      bent(pose, 'rightShin', X, 5 * much);
+      return pose;
+    });
+    const them = sideOf(embraces(0, 0), { ...BROAD, isRound: true });
+    const place = [0, 0.66, Math.PI] as const;
+    const held = fitPair(sideOf(throws, { isRound: true }), them, {
+      place,
+      holds: HOLDS,
+      rate: 30,
+    });
+    const free = fitPair(sideOf(throws, { isRound: true }), them, { place, rate: 30 });
+    /* Nine and eight centimetres off before, as far apart as the boot asked for. */
+    for (const off of held.off) expect(off).toBeLessThan(0.045);
+    /* And nobody stays in it for want of trying: with hands on them or without, they go. */
+    for (const { apart } of [held, free]) expect(apart).toBeGreaterThan(0.05);
+  });
+
   /** The right leg ahead and in behind the left leg of whom they stand before, whose left is on that side: its knee is through that leg, and its foot in the calf. */
   const hooks = (): AnimationClip =>
     clipOf(1.6, (t) => {
@@ -314,5 +339,56 @@ describe('two who hold each other', () => {
         expect(
           far(seen({ clips }, 0, t, name), seen({ clips: [hooks(), hooks()] }, 0, t, name)),
         ).toBeLessThan(1e-5);
+  });
+
+  it('A BLOW LANDS WHERE IT DID, on two who had to go out of each other: a fist that hit a chest was a hand\u2019s breadth from it', () => {
+    /* The first runs into the other, and a quarter of a second later has a fist on their chest. */
+    const strikes = clipOf(2, (t) => {
+      const pose = standing();
+      const much = smooth((t - 0.6) / 0.4) * (1 - smooth((t - 1.05) / 0.4));
+      bent(pose, 'rightUpperArm', X, -78 * much);
+      pose.translation[2] =
+        (pose.translation[2] as number) +
+        0.3 * smooth((t - 0.4) / 0.3) * (1 - smooth((t - 0.75) / 0.25));
+      return pose;
+    });
+    const stands = clipOf(2, () => standing());
+    const sides = (): [PairSide, PairSide] => [
+      sideOf(strikes, { isRound: true }),
+      sideOf(stands, { ...BROAD, isRound: true }),
+    ];
+    const lands = [{ by: 0, joint: 'rightHand', at: 1 }] as const;
+    const place = [-0.2, 0.44, Math.PI] as const;
+    const fitted = fitPair(...sides(), { place, lands });
+    const plain = fitPair(...sides(), { place });
+    expect(plain.landed).toEqual([]);
+    expect(fitted.landed).toHaveLength(1);
+    /* How far that fist is from the other one, in the room, beside how far it was as they were recorded: their own ways are taken off it. */
+    const apart = (clips: PairFitted['clips']): V => {
+      const [mine, theirs] = [0, 1].map((which) =>
+        seenAt(
+          sampled(clips[which as 0 | 1], 1, REST) as Pose,
+          which === 0 ? at(0, 0, 0) : at(...place),
+          which === 0 ? 'rightHand' : 'chest',
+        ),
+      ) as [V, V];
+      return mine.map((x, c) => x - theirs[c]!) as unknown as V;
+    };
+    const was = apart([strikes, stands]);
+    const [off, without] = [far(apart(fitted.clips), was), far(apart(plain.clips), was)];
+    expect(off).toBeLessThan(0.03);
+    expect(without).toBeGreaterThan(0.2);
+    expect(fitted.landed[0]).toBeLessThan(0.04);
+    /* A moment that is far from it is as it was without. */
+    const early = (of: PairFitted): V =>
+      seenAt(sampled(of.clips[0], 0.3, REST) as Pose, at(0, 0, 0), 'rightHand');
+    expect(far(early(fitted), early(plain))).toBeLessThan(0.05);
+    /* One that missed as it was recorded has no place on them, and is told so. */
+    const missed = fitPair(...sides(), { place, lands: [{ by: 0, joint: 'leftFoot', at: 1 }] });
+    expect(missed.landed[0]).toBeNaN();
+    /* Told how far it may be, it lands on the nearest of them all the same: somebody who stands a hand's breadth farther off than whoever it was recorded with. */
+    const farther = [-0.2, 0.76, Math.PI] as const;
+    const reaches = fitPair(...sides(), { place: farther, lands: [{ ...lands[0], reach: 0.15 }] });
+    expect(reaches.landed[0]).toBeLessThan(0.06);
   });
 });

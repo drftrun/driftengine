@@ -125,14 +125,28 @@ export class MemoryCare {
     this.write();
   }
 
-  /** Listen to a page for when it is put away and looked at again. Answers how to stop. */
+  /**
+   * Listen to a page for when it is put away and looked at again. Answers how to stop.
+   *
+   * **By its window as well**: one that is closed or a frame that is taken away while it is looked at says `pagehide`, and in some browsers nothing else.
+   */
   watch(
-    page: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>,
+    page: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> & {
+      readonly defaultView?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
+    },
   ): () => void {
     const changed = (): void =>
       page.visibilityState === 'hidden' ? this.leave() : this.comeBack();
+    const leaves = (): void => this.leave();
+    const { defaultView: view } = page;
     page.addEventListener('visibilitychange', changed);
-    return () => page.removeEventListener('visibilitychange', changed);
+    view?.addEventListener('pagehide', leaves);
+    view?.addEventListener('pageshow', changed);
+    return () => {
+      page.removeEventListener('visibilitychange', changed);
+      view?.removeEventListener('pagehide', leaves);
+      view?.removeEventListener('pageshow', changed);
+    };
   }
 
   private write(): void {

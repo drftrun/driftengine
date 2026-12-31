@@ -50,6 +50,8 @@ export interface GpuSurface {
   readonly lost: boolean;
   /** Called when the device is lost. Fires immediately if it already has been. */
   onLost(listener: () => void): void;
+  /** Called once a lost device can be replaced: when the card can be had again. */
+  onReplaceable(listener: () => void): void;
   /** What is held on the device, and who hears when there was no more. */
   readonly memory: HeldMemory;
   /** Resize the drawing buffer and reconfigure the swap chain. */
@@ -116,11 +118,28 @@ export function createGpuSurface(
   const listeners: (() => void)[] = [];
   let lost = false;
   let disposed = false;
+  const replaceable: (() => void)[] = [];
+  let isAsking = false;
+  /** Ask for the card until there is one, a little longer each time, and for no more than some two minutes: a browser that has given up on a card gives none again. */
+  const whenReplaceable = async (): Promise<void> => {
+    if (isAsking) return;
+    isAsking = true;
+    for (let wait = 0; wait <= 32_000; wait = wait === 0 ? 500 : wait * 2) {
+      await new Promise((done) => setTimeout(done, wait));
+      const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+      if (disposed) return;
+      if (adapter === null) continue;
+      isAsking = false;
+      for (const listener of replaceable.splice(0)) listener();
+      return;
+    }
+  };
 
   void device.lost.then(() => {
     if (disposed) return;
     lost = true;
     for (const listener of listeners) listener();
+    if (replaceable.length > 0) void whenReplaceable();
   });
 
   /*
@@ -236,11 +255,16 @@ export function createGpuSurface(
       }
       listeners.push(listener);
     },
+    onReplaceable(listener: () => void): void {
+      replaceable.push(listener);
+      if (lost) void whenReplaceable();
+    },
     configure,
     dispose(): void {
       if (disposed) return;
       disposed = true;
       listeners.length = 0;
+      replaceable.length = 0;
       context.unconfigure();
       device.destroy();
     },

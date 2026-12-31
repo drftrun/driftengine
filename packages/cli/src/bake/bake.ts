@@ -40,12 +40,14 @@ import path from 'node:path';
 import { MODEL_FORMATS, bakeModel, packing, readModel, readerFor } from '@driftengine/assets';
 import type { DrftSource } from '@driftengine/drft';
 import { withGivenLight } from './givenLight.ts';
+import { exactnessOf, tellExactness } from './exact.ts';
+import type { Exactness } from './exact.ts';
 import type { BakeModelOptions, ModelImport } from '@driftengine/assets';
 import { describeRecognised, recognise } from '@driftengine/assets';
 import { gunzipSync, inflateRawSync, inflateSync, zstdDecompressSync } from 'node:zlib';
 import { BlendNeedsBlender } from '@driftengine/assets';
 import { exportWithBlender, findBlender } from './blenderHost.ts';
-import { writeDrft } from '@driftengine/drft';
+import { readDrft, writeDrft } from '@driftengine/drft';
 import { dropDefaultAttributes, weldMesh } from '@driftengine/assets';
 import { withTangentsIfMapped } from '@driftengine/assets';
 import { orientMeshes, orientNodes, parseUpAxis } from '@driftengine/assets';
@@ -106,6 +108,14 @@ export const BAKE_OPTIONS = {
   pack: {
     kind: 'flag',
     about: 'Pack geometry, shapes and clips, as small as nobody sees. For engines from 4.34',
+  },
+  smallest: {
+    kind: 'flag',
+    about: 'As --pack, and a sixth to a half smaller again. For engines from 4.35.0',
+  },
+  'keep-order': {
+    kind: 'flag',
+    about: 'Every vertex and triangle at the number it has in the source, for lists kept beside it',
   },
   'max-texture': {
     kind: 'number',
@@ -582,7 +592,10 @@ async function bakeColliders(
 }
 
 /** What came of it, for a program. */
-export interface Baked {
+/** A file larger than this is not read back to see what was rounded, which takes as much memory again. */
+const READ_BACK = 2 ** 29;
+
+export interface Baked extends Partial<Exactness> {
   readonly file: string;
   readonly bytes: number;
   readonly meshes: number;
@@ -749,7 +762,8 @@ export async function bakeFile(
    * work. Asked for and not the default, because a reader before 1.27 refuses the file, and because
    * unpacking takes longer than reading plain where the file was never far away. See `drftPacked.ts`.
    */
-  const pack = told.pack === true;
+  const isSmallest = told.smallest === true;
+  const pack = told.pack === true || isSmallest;
   if (pack && !quantise) {
     throw new Refusal('--pack packs quantised geometry, and --no-quantise leaves none', {
       fix: 'Leave one of them out',
@@ -781,6 +795,8 @@ export async function bakeFile(
     pack,
     ...(told.exactly === undefined ? {} : { precision: { position: told.exactly } }),
     ...(told['no-shape-normals'] === true ? { morphNormals: false } : {}),
+    ...(told['keep-order'] === true ? { keepOrder: true } : {}),
+    ...(isSmallest ? { isSmallest } : {}),
     blendAsCutout: told['blend-as-cutout'] === true,
     ...(simplifyError === undefined ? {} : { simplify: simplifyError }),
     ...(sdfVoxel === undefined ? {} : { sdf: sdfVoxel }),
@@ -860,6 +876,9 @@ export async function bakeFile(
   if (lights !== undefined && lights.length > 0) {
     say(`  ${lights.length} light${lights.length === 1 ? '' : 's'} carried as LITE`);
   }
+  const exactness = buffer.byteLength < READ_BACK ? exactnessOf(made, readDrft(buffer)) : undefined;
+  if (exactness !== undefined) say(`  ${tellExactness(exactness)}`);
+  if (!stat.isDirectory()) tellLarger(chosen, buffer.byteLength, made, pack, isSmallest);
   return {
     file: output,
     bytes: buffer.byteLength,
@@ -867,5 +886,42 @@ export async function bakeFile(
     vertices,
     triangles,
     lights: lights?.length ?? 0,
+    ...(exactness === undefined ? {} : exactness),
   };
+}
+
+/** A model that comes out larger than it went in, and what of it that is: for one that is downloaded a surprise, and nobody reads it off a file's size. */
+function tellLarger(
+  chosen: string,
+  bytes: number,
+  made: DrftSource,
+  pack: boolean,
+  isSmallest: boolean,
+): void {
+  const was = statSync(chosen).size;
+  if (path.extname(chosen).toLowerCase() !== '.glb' || bytes <= was) return;
+  const mb = (size: number): string => `${(size / 1e6).toFixed(2)} MB`;
+  const ways: string[] = [];
+  if (!isSmallest)
+    ways.push(`${pack ? '--smallest packs it once more' : '--pack packs its geometry'}`);
+  const meshes = made.meshes as readonly MeshData[];
+  const hasShapes = meshes.some(({ morphTargetCount = 0 }) => morphTargetCount > 0);
+  if (hasShapes && made.morphNormals !== false) {
+    const without = writeDrft({ ...made, morphNormals: false }).byteLength;
+    if (without < bytes * 0.97)
+      ways.push(
+        `--no-shape-normals makes it ${mb(without)}: they are worked out as the file loads`,
+      );
+  }
+  if (pack && made.precision !== undefined) {
+    const position = Number((made.precision.position * 4).toPrecision(1));
+    const coarser = writeDrft({
+      ...made,
+      ...packing(meshes, { position }, isSmallest),
+    }).byteLength;
+    if (coarser < bytes * 0.97) ways.push(`--exactly ${position} makes it ${mb(coarser)}`);
+  }
+  say(
+    `  larger than ${path.basename(chosen)}, which is ${mb(was)}${ways.length === 0 ? '' : `. ${ways.join('; ')}`}`,
+  );
 }

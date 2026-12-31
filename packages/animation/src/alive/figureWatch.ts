@@ -22,10 +22,13 @@ import type { JointRef, PersonJoints } from './standing.ts';
 import { jointOf, places, standIn, trunkOf } from './standing.ts';
 import type { GroundAt } from './unevenGround.ts';
 import { Faults } from './watchFaults.ts';
+import { AimWatch } from './watchAim.ts';
+import type { Aimed } from './watchAim.ts';
 import type { FaultKind, FigureFault, FigureFound } from './watchFaults.ts';
 import { GaitWatch } from './watchGait.ts';
 import { MOVES, PlaceWatch, allowed } from './watchPlaces.ts';
 import { LOW, SlideWatch } from './watchSlide.ts';
+import { STIRS, StirWatch } from './watchStirs.ts';
 import { TurnWatch } from './watchTurns.ts';
 
 export type { FaultKind, FigureFault, FigureFound } from './watchFaults.ts';
@@ -55,6 +58,8 @@ export interface WatchOptions {
 export interface WatchNow {
   /** On their feet: not in the air, not lying, not hanging. */
   readonly stands: boolean;
+  /** They hold still, standing or on a knee, and have for long enough to have come to it: then a joint may go no faster and no slower than a picture ago, but for a hair. */
+  readonly isStill?: boolean;
   /** They were put somewhere else, or begin anew, and nothing is asked of how they came here. */
   readonly isCut?: boolean;
   /** The pose they were given before anything was done to it: a movement as it was recorded, or mixed. What is sudden in there, a joint's turn or a fast hand, is the movement's own and is not asked after. */
@@ -68,6 +73,8 @@ export interface WatchNow {
    * Limbs that are sent somewhere, and by how much they cannot be there, as `lacksOf` of a body tells it. **A limb goes as far as it can and is drawn all the same**, so a hand that is a finger's breadth from a handle, or folded against a chest for a place it cannot have, is seen and never said.
    */
   readonly reaches?: readonly Reaching[];
+  /** What they aim: see `AimWatch`. */
+  readonly aims?: readonly Aimed[];
 }
 /** One limb that is sent somewhere. */
 export interface Reaching {
@@ -98,6 +105,7 @@ const LETS: Readonly<Record<FaultKind, number>> = {
   races: 20,
   shakes: 2,
   jerks: 30,
+  stirs: STIRS,
   slides: 120,
   limps: 15,
   crosses: 10,
@@ -106,6 +114,8 @@ const LETS: Readonly<Record<FaultKind, number>> = {
   past: 5,
   drops: 6,
   misses: 10,
+  strays: 4,
+  points: 4,
   inside: 14,
   lost: 0,
 };
@@ -146,6 +156,7 @@ export class FigureWatch {
   private seconds = 0;
   /** Of pictures that were left out, how long they were. */
   private owes = 0;
+  private readonly aims = new AimWatch();
   private readonly toes: readonly number[];
   private readonly built: readonly number[];
   /** How high the joint a foot hangs from is as they were built. */
@@ -157,6 +168,7 @@ export class FigureWatch {
   private readonly turns: TurnWatch;
   private readonly given: TurnWatch;
   private readonly gait = new GaitWatch();
+  private readonly stirs: StirWatch;
   private readonly isDown: [boolean, boolean] = [false, false];
   private readonly hipsOver: [number, number] = [0, 0];
   private readonly out: [number, number] = [0, 0];
@@ -185,6 +197,7 @@ export class FigureWatch {
       if (parent >= 0 && this.leaves[parent] === 1) this.leaves[j] = 1;
     });
     this.turns = new TurnWatch(joints.length);
+    this.stirs = new StirWatch(joints.length);
     this.given = new TurnWatch(joints.length);
     this.toes = [person.left, person.right].map(({ toe }) => jointOf(joints, toe));
     standIn(joints, rest);
@@ -202,7 +215,7 @@ export class FigureWatch {
     pose: Pose,
     at: ArrayLike<number>,
     dtSec: number,
-    { stands, isCut = false, told, holds, reaches }: WatchNow,
+    { stands, isStill = false, isCut = false, told, holds, reaches, aims }: WatchNow,
   ): void {
     const { joints, faults, options, lets } = this;
     const isTime = Number.isFinite(dtSec) && dtSec >= 0;
@@ -235,6 +248,12 @@ export class FigureWatch {
     this.stand();
     this.turned(pose, told, long);
     this.moved(long);
+    this.stirs.see(this.now, long);
+    if (isStill)
+      for (let j = 0; j < joints.length; j += 1) {
+        const by = this.stirs.by[j] as number;
+        if (this.leaves[j] === 0 && by > lets.stirs) faults.says('stirs', this.nameOf(j), j, by);
+      }
     if (stands) this.stood(long);
     else {
       this.gait.clear();
@@ -244,6 +263,7 @@ export class FigureWatch {
     this.at[1] = centre[2] as number;
     if (holds !== undefined) for (const hold of holds) this.held(hold);
     if (reaches !== undefined) for (const one of reaches) this.misses(one);
+    if (aims !== undefined) for (const one of aims) this.aimed(one, long);
     const { limits, touch, legs } = options;
     if (legs !== undefined) this.legs(legs, pose);
     if (limits !== undefined)
@@ -268,6 +288,14 @@ export class FigureWatch {
     return this.faults.found(this.lets);
   }
 
+  /** The same with each fault told once, by the joint that made it so, the one that turned or the highest that went, with what it took along in `hangs`. For whoever reads it; `found` has every joint by itself. */
+  causes(): readonly FigureFound[] {
+    return this.faults.causes(
+      this.lets,
+      this.joints.map(({ parent }) => parent),
+    );
+  }
+
   /** Nothing was seen yet. */
   clear(): void {
     this.faults.clear();
@@ -277,6 +305,7 @@ export class FigureWatch {
 
   /** Nothing is asked of how they came to where they are now. */
   private begins(): void {
+    this.aims.forget();
     this.seen = this.lasted = 0;
     this.isTold = false;
     this.faults.breaks();
@@ -284,6 +313,7 @@ export class FigureWatch {
     this.told.clear();
     this.turns.clear();
     this.given.clear();
+    this.stirs.clear();
     this.gait.clear();
     for (const one of this.slides) one.forget();
   }
@@ -386,6 +416,11 @@ export class FigureWatch {
     }
     const mm = Math.sqrt(x * x + y * y + z * z) * 1000;
     if (mm > lets) this.faults.says('drops', name, j, mm);
+  }
+  private aimed(one: Aimed, long: number): void {
+    this.aims.see(one, long, AIMS);
+    for (const kind of ['strays', 'points'] as const)
+      if (AIMS[kind] > this.lets[kind]) this.faults.says(kind, one.name, -1, AIMS[kind]);
   }
   /** Legs that are nobody's: how far past what a person's do. */
   private legs(legs: HumanLegs, pose: Pose): void {
@@ -509,3 +544,4 @@ export function watchClip(
   return watch.found();
 }
 const HERE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const AIMS = { strays: 0, points: 0 };

@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 31;
+export const DRFT_VERSION_MINOR = 32;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -328,6 +328,8 @@ export const CHUNK_MSHC = fourCC('MSHC');
  */
 export const CHUNK_MSHP = fourCC('MSHP');
 export const CHUNK_MRPP = fourCC('MRPP');
+/** An `MNRM` carried packed. Optional as that is: a reader before 1.32 leaves it and works the turns out. */
+export const CHUNK_MNRP = fourCC('MNRP');
 export const CHUNK_ANMP = fourCC('ANMP');
 
 /**
@@ -422,6 +424,7 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_MSHC,
   CHUNK_MSHP,
   CHUNK_MRPP,
+  CHUNK_MNRP,
   CHUNK_ANMP,
   CHUNK_LMAP,
   CHUNK_LMBD,

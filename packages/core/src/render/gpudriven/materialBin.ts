@@ -25,6 +25,19 @@ import { VIS_TRIANGLE_BITS, visibilityCovered } from './visbuffer.ts';
 /** Invocations a shading group covers. One pixel each; the bins are lists, not rectangles. */
 export const BIN_GROUP_SIZE = 64;
 
+/**
+ * How many of those groups go beside each other before the next row of them begins.
+ *
+ * **A device takes 65,535 in one direction, and one more refuses the whole command buffer**: a screen of 3840 by 2160 is
+ * 129,600 of them, and nothing was drawn on it. So an invocation is `y` rows on and `x` along, in the two passes that go
+ * over the screen and in the one that goes over a bin. A power of two, and half of what is taken. What would make it wrong
+ * is a shader that reads `x` alone: past the first row it would do the first one again.
+ */
+export const BIN_ROW_GROUPS = 32768;
+
+/** How many rows of groups so many are, and how many are in each: whole rows where there is more than one. */
+export const binRows = (groups: number): number => Math.max(1, Math.ceil(groups / BIN_ROW_GROUPS));
+
 /** Words in one material's dispatch block, so a caller can size the buffer. */
 export const BIN_DISPATCH_WORDS = INDIRECT_DISPATCH_WORDS;
 
@@ -117,7 +130,10 @@ export function binDispatchArgs(
   groupSize: number = BIN_GROUP_SIZE,
 ): void {
   for (let material = 0; material < counts.length; material += 1) {
-    writeDispatchArgs(out, material * BIN_DISPATCH_WORDS, counts[material] as number, groupSize);
+    const at = material * BIN_DISPATCH_WORDS;
+    writeDispatchArgs(out, at, counts[material] as number, groupSize);
+    out[at + 1] = binRows(out[at] as number);
+    out[at] = Math.min(out[at] as number, BIN_ROW_GROUPS);
   }
 }
 

@@ -36,6 +36,10 @@ const DEGREE = Math.PI / 180;
 /** Bent by so little, it is only a place to bend from; by so much, it is bent. */
 const NEARLY = 5 * DEGREE;
 const BENT = 25 * DEGREE;
+/** By so much more each where it is bent right away from its pole, and from how far round and how far on that comes: see `turned`. */
+const AWAY = 20 * DEGREE;
+const AWAY_FROM = 90 * DEGREE;
+const AWAY_WHOLLY = 160 * DEGREE;
 /** From here on a bend is meant where the pole agrees with it, and from the second for all it is worth. */
 const MEANT = 1 * DEGREE;
 const MEANT_WHOLLY = 3 * DEGREE;
@@ -61,7 +65,7 @@ export function bendTowardPole(
   vec3.subtract(UPPER, MID, ROOT);
   vec3.subtract(LOWER, TIP, MID);
   const bent = angleBetween(UPPER, LOWER);
-  if (bent >= BENT) return;
+  if (bent >= BENT + AWAY) return;
   vec3.subtract(ALONG, TIP, ROOT);
   const long = vec3.length(ALONG);
   vec3.subtract(TO, target, ROOT);
@@ -90,12 +94,7 @@ export function bendTowardPole(
   else vec3.scale(OUT, OUT, 1 / out);
   vec3.cross(ACROSS, OUT, POLE);
   const angle = Math.atan2(vec3.dot(ACROSS, ALONG), clampCosine(vec3.dot(OUT, POLE)));
-  /*
-   * How much of that is a turn: none of it for one that is nearly straight and all of it for one that is bent, and between the two as the sum of both ways points. **There is one bend, of fifteen degrees, at which a limb that is bent right away from its pole goes over from being bent back through straight to being turned round**, and at any other
-   * the turn grows as evenly as the limb is posed. Told by how far from the pole it was, a hundred degrees, every limb bent by five to twenty-five turned about itself by a quarter and more in the picture it went past that, with its middle and its end where they had been.
-   */
-  const share = Math.max(meant, eased((bent - NEARLY) / (BENT - NEARLY)));
-  const turn = Math.atan2(share * Math.sin(angle), 1 - share + share * Math.cos(angle));
+  const turn = turned(bent, angle, meant);
   quat.setAxisAngle(SWING, ALONG, angle - turn);
   vec3.transformQuat(OUT, OUT, SWING);
 
@@ -109,6 +108,23 @@ export function bendTowardPole(
   vec3.subtract(LOWER, WANTED, MID);
   vec3.subtract(TO, TIP, MID);
   swing(skeleton, pose, mid, LOWER, TO);
+}
+
+/**
+ * How much of the way to its pole a limb turns about itself, where the rest of it is bent there through straight.
+ *
+ * None of it for one that is nearly straight and all of it for one that is bent, and between the two as the sum of both ways points. **There is always one bend at which a limb that is bent right
+ * away from its pole goes over from the one to the other**: round a limb that turns there is a whole turn, and round one that does not there is none, so somewhere two pictures that are next to each
+ * other are far apart. Where that is, is all there is to choose. At fifteen degrees, halfway, it was where an arm is that climbs with its elbow a little past straight, and that arm turned by a
+ * hundred and seventy degrees in one picture. It is at thirty-five now, right opposite of the pole and nowhere else, where no joint of a body is: it would be broken.
+ *
+ * Told by how far from the pole it was, a hundred degrees and whatever the bend, every limb bent by five to twenty-five turned by a quarter and more in the picture it went past that. What would
+ * settle it for good is to remember which way it was, and that is `BendSide`.
+ */
+function turned(bent: number, angle: number, meant: number): number {
+  const later = AWAY * eased((Math.abs(angle) - AWAY_FROM) / (AWAY_WHOLLY - AWAY_FROM));
+  const share = Math.max(meant, eased((bent - NEARLY - later) / (BENT - NEARLY)));
+  return Math.atan2(share * Math.sin(angle), 1 - share + share * Math.cos(angle));
 }
 
 /** From 0 to 1 with nothing sudden at either end. */

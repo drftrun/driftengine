@@ -65,6 +65,60 @@ describe('a figure that is watched as it is drawn', () => {
     expect(found(60, (k) => ({ pose: leaps(k), isCut: k === 30 }))).toEqual([]);
   });
 
+  it('TELLS ONE FAULT ONCE where its causes are asked for: the arm that turned, and not the hand and the fingers it took along', () => {
+    const watch = new FigureWatch(JOINTS, PARTS, standing());
+    const all = new FigureWatch(JOINTS, PARTS, standing());
+    for (let k = 0; k < 60; k += 1) {
+      const pose = turned(standing(), 'leftForearm', about([1, 0, 0], k === 30 ? -1.2 : 0));
+      /* And a hand of the other side that comes off its arm by itself, a little later. */
+      if (k === 45) pose3(pose, 'rightHand', [0.3, -0.24, 0.05]);
+      for (const one of [watch, all]) one.see(pose, at(0, 0, 0), FRAME, { stands: true });
+    }
+    const [arm, hand, ...more] = watch.causes();
+    expect(more).toEqual([]);
+    expect([arm, hand].map((one) => `${one!.kind} ${one!.name}`).sort()).toEqual([
+      'jerks leftForearm',
+      'leaps rightHand',
+    ]);
+    const [turnedOne, wentOne] = arm!.kind === 'jerks' ? [arm!, hand!] : [hand!, arm!];
+    expect([...turnedOne.hangs!].sort()).toEqual(['leftFingers', 'leftHand']);
+    expect(turnedOne.says).toMatch(
+      /^"leftForearm" jerks: 1\d\d degrees .*, and 2 that hang from it, "leftFingers" the most: \d+ mm/,
+    );
+    expect(wentOne.hangs).toEqual(['rightFingers']);
+    /* Each joint by itself is there as before, for whoever goes by names. */
+    expect(kinds(all.found())).toEqual(
+      expect.arrayContaining(['leaps leftHand', 'leaps leftFingers', 'leaps rightFingers']),
+    );
+  });
+
+  it('ASKS OF SOMEBODY WHO HOLDS STILL THAT NOTHING STIRS, three millimetres of it, and asks it of nobody else', () => {
+    const seen = (isStill: boolean): readonly FigureFound[] => {
+      const watch = new FigureWatch(JOINTS, PARTS, standing());
+      for (let k = 0; k < 90; k += 1) {
+        const pose = standing();
+        pose3(pose, 'leftShin', [0.01, -0.39, 0.05 + (k === 60 ? 0.003 : 0)]);
+        watch.see(pose, at(0, 0, 0), FRAME, { stands: true, isStill });
+      }
+      return watch.causes();
+    };
+    expect(seen(false)).toEqual([]);
+    const [knee, ...more] = seen(true);
+    expect(more).toEqual([]);
+    expect(knee).toMatchObject({ kind: 'stirs', name: 'leftShin' });
+    expect(knee!.much).toBeGreaterThan(2.9);
+    /* Slowly, as with a breath, they may go as far as they like. */
+    const watch = new FigureWatch(JOINTS, PARTS, standing());
+    for (let k = 0; k < 240; k += 1)
+      watch.see(
+        turned(standing(), 'chest', about([1, 0, 0], 0.03 * Math.sin(k / 30))),
+        at(0, 0, 0),
+        FRAME,
+        { stands: true, isStill: true },
+      );
+    expect(watch.causes()).toEqual([]);
+  });
+
   it('SAYS WHAT SHAKES FROM ONE PICTURE TO THE NEXT, and takes no quick movement for it', () => {
     const shakes = found(60, (k) => ({
       pose: turned(standing(), 'leftForearm', about([1, 0, 0], k % 2 === 0 ? 0.02 : -0.02)),

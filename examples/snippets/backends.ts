@@ -4,7 +4,7 @@
  * A snippet, not an example: it is typechecked with everything under `examples/` so the manual can
  * quote it, and it is not a page anybody runs. The manual's chapter on backends is built from it.
  */
-import { createRenderer, describeGpu } from '@driftengine/core';
+import { createRenderer, describeGpu, keepRenderer, startLoop } from '@driftengine/core';
 import type { RenderBackend, RendererApi } from '@driftengine/core';
 
 // #region profile
@@ -49,3 +49,21 @@ export function reportBudget(renderer: RendererApi): void {
   }
 }
 // #endregion
+
+// #region keep
+/** Everything that lives on the card is made in here, and made again each time the card was taken away and is back. */
+export const played = (canvas: HTMLCanvasElement, clock: { seconds: number }) =>
+  keepRenderer(canvas, { sceneSamples: 4 }, ({ renderer }) => {
+    const level = showLevel(renderer);
+    /* What it answers with ends this picture. */
+    return startLoop({
+      simulate: (dt) => void (clock.seconds += dt),
+      render: () => level.draw(clock.seconds),
+    });
+  });
+// #endregion
+
+/** What a game has of its own: whatever its level is made of and how it is drawn. */
+function showLevel(renderer: RendererApi): { draw(seconds: number): void } {
+  return { draw: (seconds) => renderer.beginFrame([0, 0, Math.sin(seconds) * 0.5 + 0.5]) };
+}

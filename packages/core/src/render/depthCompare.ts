@@ -16,6 +16,11 @@ export function setDepthCompare(gl: WebGL2RenderingContext, compare: number): vo
   gl.depthFunc(compare);
 }
 
+/** The context was taken away, and what was set on it with it. */
+export function forgetDepthCompare(gl: WebGL2RenderingContext): void {
+  compares.delete(gl);
+}
+
 /** The compare in force: asked of the context only where nothing here has set one yet. */
 export function depthCompareOf(gl: WebGL2RenderingContext): number {
   return compares.get(gl) ?? (gl.getParameter(gl.DEPTH_FUNC) as number);

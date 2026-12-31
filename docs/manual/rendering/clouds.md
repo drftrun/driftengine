@@ -18,7 +18,14 @@ The example has four skies, three hours and three places to see them from; switc
 
 ```ts sample=clouds/main.ts#make
 /* Both are a few hundred milliseconds of arithmetic, so both are worked out while the page draws. */
-const clouds = new Clouds(renderer, { noise: cloudNoiseInWorker() });
+const start = matchMedia('(pointer: coarse)').matches ? 1 : CLOUD_LEVELS.length - 1;
+const clouds = new Clouds(renderer, { noise: cloudNoiseInWorker(), ...CLOUD_LEVELS[start] });
+/* They cost more than all else in a sky, so they are what is given up where a machine does not hold them. */
+const levels = new LevelGovernor({
+  levels: CLOUD_LEVELS.length,
+  start,
+  apply: (level) => clouds.tune(CLOUD_LEVELS[level] ?? {}),
+});
 const air: SkyAir = {
   table: await airTableInWorker({ altitude: 400 }),
   sunlight: [4, 4, 4],
@@ -40,6 +47,11 @@ builds in a worker too.
 - `fineness`, how closely each line of sight is followed. 1 unless stated; 0.5 is about twice as fast.
 - `shadows`, whether they shade the world. They always shade each other.
 - `shadowReach`, how far about the camera that shadow goes, in metres. 20,000 unless stated.
+
+They cost more than anything else in a sky, so they are the first thing to give up on a machine that does not keep up.
+`clouds.tune({ resolution, fineness })` changes both while the game runs, and `CLOUD_LEVELS` has four pairs of them, the
+lightest first. The sample above begins at the second on a phone, which holds sixty pictures a second there where the last
+of them held twenty, and lets a `LevelGovernor` go down from where it began when frames run long.
 
 ## What the sky holds
 

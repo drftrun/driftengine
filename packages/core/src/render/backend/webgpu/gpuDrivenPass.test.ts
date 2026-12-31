@@ -216,6 +216,7 @@ function recordedFrame(
     { tint: [1, 0, 0], emissive: 1 },
   ],
   shadow: GpuDrivenShadowOptions = {},
+  size: readonly [number, number] = [100, 40],
 ) {
   const { device, encoder, commands } = recordingDevice();
   const pass = new GpuDrivenPass(streamingScene(oneTriangleMeshes(), IDENTITY), materials, shadow);
@@ -230,7 +231,7 @@ function recordedFrame(
     reconstruction: false,
   };
   pass.init(mounted);
-  pass.resize(100, 40);
+  pass.resize(...size);
   pass.setView(view);
   const frame: PrepareContext = {
     backend: 'webgpu',
@@ -591,7 +592,7 @@ const FIXED_FRAME: readonly string[] = [
   'beginComputePass({gpu-driven material bins})',
   'compute.setPipeline(gpu-driven bin count)',
   'compute.setBindGroup(0, group40)',
-  'compute.dispatchWorkgroups(80)',
+  'compute.dispatchWorkgroups(80, 1)',
   'compute.setPipeline(gpu-driven bin offsets)',
   'compute.setBindGroup(0, group41)',
   'compute.dispatchWorkgroups(1)',
@@ -600,7 +601,7 @@ const FIXED_FRAME: readonly string[] = [
   'beginComputePass({gpu-driven scatter and shade})',
   'compute.setPipeline(gpu-driven bin scatter)',
   'compute.setBindGroup(0, group42)',
-  'compute.dispatchWorkgroups(80)',
+  'compute.dispatchWorkgroups(80, 1)',
   'compute.setPipeline(gpu-driven shade)',
   'compute.setBindGroup(0, group43)',
   'compute.setBindGroup(1, group24)',
@@ -620,6 +621,20 @@ const SHADOW_PASS = FIXED_FRAME.slice(SHADOW_AT, SHADOW_AT + SHADOW_STAGE);
 
 test('A SCHEDULED FRAME ENCODES THE FIXED FRAME, command for command', () => {
   expect(frameText(recordedFrame())).toEqual(FIXED_FRAME);
+});
+
+test('A FRAME OF 3840 BY 2160 ASKS FOR NO MORE GROUPS IN A DIRECTION THAN A DEVICE TAKES', () => {
+  const asked = frameText(recordedFrame(VIEW, undefined, {}, [3840, 2160]))
+    .filter((said) => said.startsWith('compute.dispatchWorkgroups('))
+    .map((said) => (said.match(/\d+/g) ?? []).map(Number));
+  expect(asked.length).toBeGreaterThan(10);
+  expect(Math.max(...asked.flat())).toBeLessThanOrEqual(65535);
+  /* And all of its pixels are in them, for the count and for the scatter. */
+  expect(asked.filter(([x]) => x === 32768)).toEqual([
+    [32768, 4],
+    [32768, 4],
+  ]);
+  expect(32768 * 4 * 64).toBeGreaterThanOrEqual(3840 * 2160);
 });
 
 test('AN UNSHADOWED FRAME DRAWS NO MAP, and every other command is the same', () => {

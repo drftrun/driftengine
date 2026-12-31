@@ -1,6 +1,6 @@
 /** Two who have to do with each other, for every two bodies of a plan: `pairs` in it. And both of them in one picture. */
 import { fitPair } from '@driftengine/animation';
-import type { PairFitted, PairHold, PairSide } from '@driftengine/animation';
+import type { PairFitted, PairHold, PairLand, PairSide } from '@driftengine/animation';
 import type { AnimationClip, MeshData } from '@driftengine/drft';
 import { createPose, sampleHeld } from '@driftengine/animation';
 import { EMPTY } from '../model/steps.ts';
@@ -16,6 +16,8 @@ export interface WantedPair {
   /** Where the second stands as it begins: to the first's left, ahead of them, and how far turned to the left, in metres and degrees. */
   readonly place: readonly [number, number, number];
   readonly holds?: readonly PairHold[];
+  /** Blows of one that land on the other: with what, and when. */
+  readonly lands?: readonly PairLand[];
   readonly ease?: number;
   /** How heavy each is beside the other. */
   readonly weights?: readonly [number, number];
@@ -54,6 +56,7 @@ export function fittedPair(
   const fitted = fitPair(...sides, {
     place: [left, ahead, (turned * Math.PI) / 180],
     ...(wanted.holds === undefined ? {} : { holds: wanted.holds }),
+    ...(wanted.lands === undefined ? {} : { lands: wanted.lands }),
     ...(wanted.ease === undefined ? {} : { ease: wanted.ease }),
     rate: clips[0].notes.rate,
   });
@@ -82,8 +85,14 @@ const WHO = ['first', 'second'] as const;
 /** What is wrong with two who were fitted, in sentences. What is meant so is let by with the `except` of whose it is, by the joint that is named. */
 export function pairFaults(
   name: string,
-  { holds = [], one, two }: Pick<WantedPair, 'holds' | 'one' | 'two'>,
-  { off, inside, legs, after }: Pick<PairFitted, 'off' | 'inside' | 'legs' | 'after'>,
+  { holds = [], lands = [], one, two }: Pick<WantedPair, 'holds' | 'lands' | 'one' | 'two'>,
+  {
+    off,
+    landed = [],
+    inside,
+    legs,
+    after,
+  }: Pick<PairFitted, 'off' | 'inside' | 'legs' | 'after'> & Partial<Pick<PairFitted, 'landed'>>,
   joints: readonly [ArmNames, ArmNames],
 ): string[] {
   const isMeant = (by: 0 | 1, joint: string): boolean =>
@@ -95,6 +104,15 @@ export function pairFaults(
           `${name}: the ${hold.hand} hand of the ${WHO[hold.by]} is ${Math.round(far * 1000)} mm from the ${String(hold.on)} it holds`,
         ]
       : [];
+  });
+  landed.forEach((far, i) => {
+    const land = lands[i];
+    if (land === undefined || isMeant(land.by, String(land.joint))) return;
+    const blow = `the "${String(land.joint)}" of the ${WHO[land.by]} at ${land.at.toFixed(2)} s`;
+    if (Number.isNaN(far))
+      wrong.push(`${name}: ${blow} lands on nobody as it was recorded, and is left as it is`);
+    else if (far > OFF)
+      wrong.push(`${name}: ${blow} is ${Math.round(far * 1000)} mm from where it landed`);
   });
   /* A hand that arrived says nothing of its arm. */
   inside.forEach(({ hand, arm }, i) => {

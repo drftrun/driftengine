@@ -20,6 +20,6 @@ export { runCommand, runTask, type Out, type Ran } from './run.ts';
 export { heardBy, say, warn, type Voice } from './voice.ts';
 export { cacheOf, keyOf, made, writeWhole, type MadeFrom } from './cache.ts';
 export { BAKE_OPTIONS, bakeFile, type BakeGiven, type Baked } from './bake/bake.ts';
-export { compareFiles, type Compared } from './bake/diff.ts';
+export { compareFiles, compareModels, type Compared } from './bake/diff.ts';
 export { exportFile } from './bake/export.ts';
 export { FONT_OPTIONS, makeFont, type MadeFont } from './font/font.ts';

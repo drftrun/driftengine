@@ -19,29 +19,35 @@ export interface HeldBytes {
 }
 type Kind = 'textures' | 'targets' | 'buffers';
 
+/** What one thing on the card takes, and of which life of its context it is. */
+interface Entry {
+  readonly kind: Kind;
+  bytes: number;
+  readonly life: number;
+}
+
 export class HeldMemory {
   private readonly held = { textures: 0, targets: 0, buffers: 0 };
   /** What nobody let go of and the page lost: its memory is given back when that is noticed. */
   private readonly lost =
     typeof FinalizationRegistry === 'undefined'
       ? null
-      : new FinalizationRegistry<{ readonly kind: Kind; bytes: number }>((entry) =>
-          this.free(entry),
-        );
-  private readonly entries = new WeakMap<object, { readonly kind: Kind; bytes: number }>();
+      : new FinalizationRegistry<Entry>((entry) => this.free(entry));
+  private readonly entries = new WeakMap<object, Entry>();
   private readonly listeners: (() => void)[] = [];
+  private life = 0;
   /** Bytes asked for since somebody last looked whether they were there. */
   asked = 0;
 
   took(of: object, kind: Kind, bytes: number): void {
     const known = this.entries.get(of);
     /* The same one with another size: a buffer that is filled anew. */
-    if (known !== undefined && known.kind === kind) {
+    if (known !== undefined && known.kind === kind && known.life === this.life) {
       this.held[kind] += bytes - known.bytes;
       known.bytes = bytes;
     } else {
       if (known !== undefined) this.free(known);
-      const entry = { kind, bytes };
+      const entry = { kind, bytes, life: this.life };
       this.entries.set(of, entry);
       this.held[kind] += bytes;
       if (known === undefined) this.lost?.register(of, entry);
@@ -63,16 +69,23 @@ export class HeldMemory {
     if (entry === undefined || entry.kind === kind) return;
     const { bytes } = entry;
     this.free(entry);
-    const next = { kind, bytes };
+    const next = { kind, bytes, life: this.life };
     this.entries.set(of, next);
     this.held[kind] += bytes;
     this.lost?.register(of, next);
+  }
+  /** Everything went with the context it was on. What is let go of later and was of that one gives nothing back. */
+  forget(): void {
+    this.life += 1;
+    for (const kind of Object.keys(this.held) as Kind[]) this.held[kind] = 0;
+    this.asked = 0;
   }
   gave(of: object): void {
     const entry = this.entries.get(of);
     if (entry !== undefined) this.free(entry);
   }
-  private free(entry: { readonly kind: Kind; bytes: number }): void {
+  private free(entry: Entry): void {
+    if (entry.life !== this.life) return;
     this.held[entry.kind] -= entry.bytes;
     entry.bytes = 0;
   }
@@ -140,6 +153,11 @@ export function textureBytes(
 const HEARD = new WeakMap<object, HeldMemory>();
 /** `GPUTextureUsage.RENDER_ATTACHMENT`, which is no global where there is no device. */
 const DRAWN_INTO = 0x10;
+
+/** The context has gone with everything on it. */
+export function forgetHeld(context: object): void {
+  HEARD.get(context)?.forget();
+}
 
 /** The memory of a device, counted from now on. Asking again gives the same. */
 export function countDevice(device: GPUDevice): HeldMemory {

@@ -45,6 +45,12 @@ export const TASKS: readonly Listed[] = [
     load: async () => (await import('./compare.ts')).compare,
   },
   {
+    name: 'check',
+    group: 'A running game',
+    about: "All of a project's checks, until one finds something new",
+    load: async () => (await import('./check.ts')).check,
+  },
+  {
     name: 'watch',
     group: 'A running game',
     about: 'What nobody does in how people move: feet that slide, hands that leap',
@@ -113,7 +119,7 @@ export const TASKS: readonly Listed[] = [
   {
     name: 'diff',
     group: 'Models',
-    about: 'What two .drft files have, side by side',
+    about: 'What two models have, side by side: whether anything was lost',
     load: async () => (await import('./diff.ts')).diff,
   },
   {

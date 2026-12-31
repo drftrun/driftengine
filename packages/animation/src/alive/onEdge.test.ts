@@ -6,6 +6,7 @@ import type { Pose } from '../pose.ts';
 import { Skeleton } from '../skeleton.ts';
 import { FRAME, JOINTS, PARTS, about, at, copy, far, seenAt, standing, turned } from './fixture.ts';
 import type { V } from './fixture.ts';
+import { body } from '../fit/fixture.ts';
 import { OnEdge } from './onEdge.ts';
 import type { Edge } from './onEdge.ts';
 
@@ -275,5 +276,35 @@ describe('somebody at an edge', () => {
         'and from when it came down',
       ).toBeLessThan(0.004);
     }
+  });
+
+  it('HAS NO ARM IN A LEG ALL THE WAY UP, slim or broad, from a belt or from hanging: asked of all of them and not of their bones', () => {
+    for (const build of [{}, { hips: 0.18, belly: 0.15 }])
+      for (const [high, isHung] of [
+        [0.95, false],
+        [1.35, false],
+        [2, true],
+      ] as const) {
+        const { skeleton: bones, touch } = body(build);
+        const one = new OnEdge(bones, PARTS, standing());
+        const edge: Edge = { at: [0, high, 1], out: [0, 0, -1] };
+        const [z, y] = isHung ? [1 - one.clear, high - one.hangs] : [0.6, 0];
+        bones.applyPose(standing());
+        for (let k = 0; isHung && k < 20; k += 1)
+          one.hang(standing(), at(0, z, 0, y), edge, FRAME, { weight: 1, hasWall: true });
+        one.begin(at(0, z, 0, y), edge);
+        let deepest = 0;
+        for (let k = 0; k <= 90; k += 1) {
+          const t = k / 90;
+          const pose = standing();
+          const up = y + (high - y) * Math.min(1, t * 1.6);
+          one.climb(pose, at(0, z + (1 + one.stands - z) * t, 0, up), edge, t);
+          touch.settle(pose, FRAME);
+          bones.applyPose(pose);
+          for (const arm of ['left', 'right'] as const)
+            deepest = Math.max(deepest, touch.deepest(arm).depth);
+        }
+        expect(deepest, `${JSON.stringify(build)} ${high}`).toBeLessThan(0.01);
+      }
   });
 });

@@ -76,3 +76,24 @@ test('a phone is given less than a tablet and a tablet less than a computer, and
   expect(of('tablet')).toBeLessThan(of('computer', 4));
   expect(of('phone', 2)).toBeLessThan(of('phone'));
 });
+
+test('A PAGE THAT IS CLOSED WITHOUT HAVING BEEN HIDDEN FIRST ENDED IN ORDER: a frame that is taken away says `pagehide` and nothing else', () => {
+  const store = new MemoryStore();
+  const page = Object.assign(new EventTarget(), {
+    visibilityState: 'visible' as DocumentVisibilityState,
+    defaultView: new EventTarget(),
+  });
+  const isOpen = (): boolean =>
+    (JSON.parse(store.read('driftengine.memory') ?? '{}') as { isOpen: boolean }).isOpen;
+  const care = open(store);
+  const stops = care.watch(page as unknown as Document);
+  expect(isOpen()).toBe(true);
+  page.defaultView.dispatchEvent(new Event('pagehide'));
+  expect(isOpen()).toBe(false);
+  /* Back out of the browser's own memory of it, as it was. */
+  page.defaultView.dispatchEvent(new Event('pageshow'));
+  expect(isOpen()).toBe(true);
+  stops();
+  page.defaultView.dispatchEvent(new Event('pagehide'));
+  expect(isOpen()).toBe(true);
+});

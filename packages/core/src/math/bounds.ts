@@ -101,6 +101,15 @@ export function boundsOfPositions(positions: Float32Array, out: Bounds): Bounds 
   return out;
 }
 
+/** The same bounds in another's place. */
+export function copyBounds(from: Bounds, out: Bounds): Bounds {
+  out.min.set(from.min);
+  out.max.set(from.max);
+  out.centre.set(from.centre);
+  out.radius = from.radius;
+  return out;
+}
+
 /**
  * Bounds for a box the caller names itself, into bounds the caller owns.
  *

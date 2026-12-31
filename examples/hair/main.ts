@@ -6,6 +6,7 @@
  * and what it picks from is one thing.
  */
 import {
+  createBounds,
   MeshBuilder,
   advanceWindField,
   computeLightMatrix,
@@ -175,6 +176,7 @@ const motion = hair?.motion ?? new HairMotion(locks);
 /** What casts its shadow: a ribbon a lock, for the strands as for the cards. */
 const shellData = hairShell(locks);
 const shell = renderer.createMesh(shellData, { dynamic: true });
+const shellBounds = createBounds();
 
 let way = flag('as', 'strands');
 let blowing = flag('air', 'gusts') === 'gusts';
@@ -311,8 +313,8 @@ stage.run({
     else if (swinging.move(motion, cards))
       renderer.updateMesh(cardsHandle, cards.positions, cards.normals);
     if (motion.hasMoved) {
-      moveShell(shellData, locks, motion);
-      renderer.updateMesh(shell, shellData.positions, shellData.normals);
+      moveShell(shellData, locks, motion, undefined, shellBounds);
+      renderer.updateMesh(shell, shellData.positions, shellData.normals, shellBounds);
     }
     // #endregion
 

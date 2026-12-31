@@ -121,6 +121,34 @@ float sunLeeway(float away, float spread) {
   return 0.15 * away * spread;
 }
 
+#if FOURS
+/*
+ * **The same square read four texels at a time**, where a device can: the depths are the same ones, and so is what each counts, and it is
+ * four reads where sixteen were. On a phone sixteen reads a layer were over half of what a small lit scene took. It is in what WebGPU is
+ * given and in nothing WebGL2 is: \`textureGather\` is of GLSL ES 3.10. How much of the light is there, and how much was asked, for \`q\` squares of two.
+ */
+vec2 sunFours(vec3 p, vec2 gradient, vec2 low, vec2 cell, float reach, float limit, float slack, float span, int squares, float layer) {
+  float onGround = length(uDirectionalDir.xz) * span;
+  float lit = 0.0;
+  float taken = 0.0;
+  for (int q = 0; q < 4; q++) {
+    if (q >= squares) break;
+    vec2 corner = low + vec2(float(q & 1), float(q >> 1)) * 2.0;
+    /* In the order it answers in: up and left, up and right, down and right, down and left of where it is asked. */
+    vec4 stored = textureGather(uSunShadows, vec3((corner + 1.0) / uShadowMapSize, layer));
+    vec4 across = corner.x + vec4(0.0, 1.0, 1.0, 0.0);
+    vec4 along = corner.y + vec4(1.0, 1.0, 0.0, 0.0);
+    vec4 weight = max(reach - abs(across - cell.x), 0.0) * max(reach - abs(along - cell.y), 0.0);
+    vec4 climbs = ((across + 0.5) / uShadowMapSize - p.x) * gradient.x + ((along + 0.5) / uShadowMapSize - p.y) * gradient.y;
+    vec4 receiver = p.z + clamp(climbs, -limit, limit);
+    vec4 shaded = smoothstep(uShadowLimits.x * 0.35, uShadowLimits.x, max(receiver - stored, 0.0) * onGround);
+    lit += dot(mix(shaded, vec4(1.0), vec4(lessThanEqual(receiver - slack, stored))), weight);
+    taken += dot(weight, vec4(1.0));
+  }
+  return vec2(lit, taken);
+}
+
+#endif
 /*
  * The moving layer at its own place, where it has a matrix of its own (movingSun.ts): the coarse
  * test of shadowFactor, and its filter, each against the moving map's own depth span. Outside the map's square there is none
@@ -141,6 +169,12 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   vec2 low = floor(cell - reach) + 1.0;
   float slopeLimit = 13.9 / uShadowMapSize;
   float slack = tolerance / span;
+#if FOURS
+  if (spread <= 0.0) {
+    vec2 fours = sunFours(pm, gradient, low, cell, reach, slopeLimit, slack, span, aside > 2 ? 4 : 1, ${SUN_DYNAMIC_LAYER}.0);
+    return fours.x / max(fours.y, 1e-4);
+  }
+#endif
   float lit = 0.0;
   float taken = 0.0;
   for (int i = 0; i < 16; i++) {
@@ -350,7 +384,26 @@ float shadowFactor(float directionalNdl, float tolerance) {
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
   float taken = 0.0;
+#if FOURS
+  bool isRead = spread <= 0.0;
+  if (isRead && near < 1.0) {
+    int squares = aside > 2 ? 4 : 1;
+    vec2 fours = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_STATIC_LAYER}.0);
+    staticLit = fours.x;
+    taken = fours.y;
+    peeledLit = taken;
+    dynamicLit = taken;
+    if (peel) peeledLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_PEELED_LAYER}.0).x;
+    if (MOVING_SUN) {
+    } else if (movers) {
+      dynamicLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_DYNAMIC_LAYER}.0).x;
+    }
+  }
+#endif
   for (int i = 0; i < 16; i++) {
+#if FOURS
+    if (isRead) break;
+#endif
     if (i >= aside * aside || near >= 1.0) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 nearness = max(reach - abs(texel - cell), 0.0);

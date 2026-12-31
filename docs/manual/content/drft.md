@@ -12,7 +12,7 @@ and index arrays sit in the file at the alignment a GPU takes, so reading one is
 over the bytes, with nothing parsed and nothing copied. Its pictures are inside it, so a level is
 one fetch and cannot half load. And a file written today opens in every reader to come.
 
-`@driftengine/drft` reads and writes the container and depends on nothing; it is 23.3 KB gzipped.
+`@driftengine/drft` reads and writes the container and depends on nothing; it is 24.1 KB gzipped.
 `DrftLoader`, in `@driftengine/assets`, streams one onto the screen. The
 [models example](importing-models.md) writes a container in a worker and streams it with that
 loader.
@@ -124,6 +124,14 @@ Every value is text. A number, a switch or a list is its JSON, so `JSON.parse(no
 the number back. In Blender they are under Object Properties, Custom Properties; nothing has to be
 switched on for a `.blend`, and a glTF exported from Blender needs _Include, Custom Properties_. A node
 with none has no `props`.
+
+## Reading one beside the page
+
+A large file is some hundredths of a second of arithmetic, and a page that does that in the middle of a game stands still
+for them. `new DrftAside(spawnDrftWorker)` reads files in a worker instead: `await aside.read(bytes)` answers what
+`readDrft` would, and the page was held for 9 milliseconds where it was held for 158. `DrftAside` is in
+`@driftengine/assets`, and `spawnDrftWorker` in `@driftengine/assets/drftWorkers`. Where a page may start no worker it
+reads the file itself.
 
 ## Waiting for more than one thing
 

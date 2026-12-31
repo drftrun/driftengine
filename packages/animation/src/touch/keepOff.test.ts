@@ -90,6 +90,23 @@ describe('a limb that is kept off somebody else', () => {
     }
   });
 
+  it('WHAT WAS FORGOTTEN SAYS NOTHING ANY MORE: gone over again it comes out as it did, to the last bit', () => {
+    const { mine, of } = two(0.36);
+    /* An arm that is in them from its first picture on, and is somewhere else as it ends. */
+    const goes = (): number[] => {
+      const all: number[] = [];
+      for (let f = 0; f < 30; f += 1) {
+        const pose = blow(mine.skeleton, f < 15 ? 0.8 + f / 75 : 1 - (f - 15) / 20);
+        mine.touch.keepOff(pose, of);
+        all.push(...pose.rotation);
+      }
+      return all;
+    };
+    const first = goes();
+    mine.touch.forget();
+    expect(goes()).toEqual(first);
+  });
+
   it('leaves whoever touches nobody as they are, to the last bit', () => {
     const { mine, of } = two(1.5);
     const pose = blow(mine.skeleton, 1);

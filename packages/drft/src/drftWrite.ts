@@ -115,7 +115,7 @@ import { buildShades } from './drftShade.ts';
 import { buildLightBinds } from './drftLightBinds.ts';
 import type { DrftLightBind } from './drftLightBinds.ts';
 import { buildLightPage } from './drftLightPage.ts';
-import type { DrftLightPage } from './drftLightPage.ts';
+import type { DrftLightPage, LightPrecision } from './drftLightPage.ts';
 import { buildLightSamples } from './drftLightSamples.ts';
 import type { DrftLightSamples } from './drftLightSamples.ts';
 import type { DrftRegion } from './drftRegions.ts';
@@ -271,6 +271,8 @@ export interface DrftSource {
   readonly lightVolume?: DrftLightVolume;
   /** Pages of baked light, and which mesh wears which: `lightBinds` names them by their place here. See `drftLightPage.ts`. */
   readonly lightPages?: readonly DrftLightPage[];
+  /** How far those may be from what they were: `LIGHT_FINE` is what nobody sees, and a third to a half less to download. To the bit where absent. Every reader of a page reads either. */
+  readonly lightPrecision?: LightPrecision;
   readonly lightBinds?: readonly DrftLightBind[];
   /** The light at places in the air, for whatever moves through them. See `drftLightSamples.ts`. */
   readonly lightSamples?: DrftLightSamples;
@@ -1002,7 +1004,7 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
       chunks.push({
         code: CHUNK_LMAP,
         flags: CHUNK_REQUIRED,
-        bytes: buildLightPage(lightPages[pages] as DrftLightPage),
+        bytes: buildLightPage(lightPages[pages] as DrftLightPage, source.lightPrecision),
       });
   };
   source.meshes.forEach((mesh, ordinal) => {

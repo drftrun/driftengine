@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
 import { type DrftMaterial, type DrftSource, readDrft, writeDrft } from '@driftengine/drft';
+import { drftAsModel } from './drftAsModel.ts';
+import { DrftAside, answerDrft } from './drftAside.ts';
+import type { AsideRequest, DrftThread } from './drftAside.ts';
 import { drftToGlb } from './gltfExport.ts';
 import { readModel } from './readModel.ts';
 
@@ -77,4 +80,53 @@ test('IT IS KNOWN BY WHAT IT IS, whatever it is called', async () => {
     bytes: new Uint8Array(writeDrft(LEVEL)),
   });
   expect(meshes).toHaveLength(1);
+});
+
+test('A MODEL WITHOUT A SKELETON HAS EMPTY LISTS, from a .drft and from a .glb alike', async () => {
+  const drft = writeDrft(LEVEL);
+  const { glb } = drftToGlb(readDrft(drft));
+  const other = await readModel({ name: 'wall.glb', bytes: glb });
+  expect([other.skins, other.clips]).toEqual([[], []]);
+  const model = drftAsModel(drft);
+  expect([model.skins, model.clips]).toEqual([[], []]);
+});
+
+/** A thread as a page has one, in this one: what is sent is cloned, and what is given away is gone. */
+class Thread implements DrftThread {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  isStopped = false;
+  postMessage(request: AsideRequest, transfer: Transferable[]): void {
+    const got = structuredClone(request, { transfer });
+    setTimeout(() => {
+      if (this.isStopped) return;
+      const { reply, gives } = answerDrft(got);
+      this.onmessage?.({ data: structuredClone(reply, { transfer: gives }) });
+    });
+  }
+  terminate(): void {
+    this.isStopped = true;
+  }
+}
+
+test('A .drft IS READ ASIDE AS IT IS READ HERE, its bytes given away, and what cannot be read is refused in the same words', async () => {
+  const aside = new DrftAside(() => new Thread());
+  const bytes = writeDrft(LEVEL);
+  const here = readDrft(bytes.slice(0));
+  const nothing = new ArrayBuffer(64);
+  const [asset, refused] = await Promise.all([
+    aside.read(bytes),
+    aside.read(nothing).catch((error: Error) => error),
+  ]);
+  expect(asset).toEqual(here);
+  expect(bytes.byteLength).toBe(0);
+  expect((refused as Error).message).toBe('drft: not a drft file — the magic does not match');
+  const late = aside.read(writeDrft(LEVEL));
+  aside.close();
+  await expect(late).rejects.toThrow('was closed while');
+  await expect(aside.read(writeDrft(LEVEL))).rejects.toThrow('was closed');
+  /* Where no thread can be had it is read here. */
+  const without = new DrftAside(() => {
+    throw new Error('no Worker');
+  });
+  expect(await without.read(writeDrft(LEVEL))).toEqual(here);
 });

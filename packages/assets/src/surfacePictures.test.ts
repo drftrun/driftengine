@@ -27,6 +27,7 @@ const fetch = async (url: string): Promise<Response> => {
 function card(formats: readonly string[] = ['bc7', 'bc7-srgb']) {
   const on = new Map<object, { width: number; format: string }>();
   let full = (): void => {};
+  let lost: (said: { texture: object; isPutBack: boolean }) => void = () => {};
   const note = (texture: object, source: { width: number; format?: string }): void =>
     void on.set(texture, { width: source.width, format: source.format ?? 'as it is' });
   const renderer = {
@@ -39,8 +40,10 @@ function card(formats: readonly string[] = ['bc7', 'bc7-srgb']) {
     updateSurfaceTexture: note,
     disposeSurfaceTexture: (texture: object) => void on.delete(texture),
     onOutOfMemory: (listener: () => void) => void (full = listener),
+    onPictureLost: (listener: typeof lost) => void (lost = listener),
   };
-  return { on, renderer: renderer as never, runsOut: () => full() };
+  const spoils = (texture: object, isPutBack = false): void => lost({ texture, isPutBack });
+  return { on, renderer: renderer as never, runsOut: () => full(), spoils };
 }
 /** A worker that packs nothing and answers blocks of the right number. */
 const worker = (seen: PictureRequest[] = []): BcWorker => {
@@ -104,6 +107,22 @@ test('a card with no more to give is given half of what it had, and goes on', as
   runsOut();
   await pictures.settled();
   expect([wall.width, pictures.budget < 2.7 * MB]).toEqual([1024, true]);
+});
+
+test('A PICTURE THE CARD NO LONGER HAS IS MADE AGAIN, from what was kept of it and on the same texture', async () => {
+  const { on, renderer, spoils } = card();
+  const pictures = new SurfacePictures(renderer, { worker, fetch });
+  const [wall, floor] = await Promise.all([pictures.load('wall.png'), pictures.load('floor.png')]);
+  await pictures.settled();
+  on.clear();
+  spoils(wall.texture);
+  await pictures.settled();
+  expect([...on.keys()]).toEqual([wall.texture]);
+  expect(on.get(wall.texture)).toEqual({ width: 2048, format: 'bc7' });
+  spoils(floor.texture, true);
+  await pictures.settled();
+  expect(on.size).toBe(1);
+  expect(fetched).toHaveLength(2);
 });
 
 test('one asked for twice is fetched once and is there until both have let go of it', async () => {

@@ -12,6 +12,8 @@ import { BodyTouch } from '../touch/bodyTouch.ts';
 import { boxes } from '../touch/fixture.ts';
 import { personHands } from '../touch/personHands.ts';
 import { bakeSolid } from '../touch/solid.ts';
+import { wornThings } from '../touch/wornThings.ts';
+import type { WornThing } from '../touch/wornThings.ts';
 
 /** Their places as they stand with their arms down, which the boxes are told in. */
 const DOWN = new Skeleton(JOINTS, new Float32Array(JOINTS.length * 16));
@@ -68,12 +70,14 @@ export function body({
   chest = [0.15, 0.11],
   apart = 0.04,
   isRound = false,
+  wears = [],
 }: {
   hips?: number;
   belly?: number;
   chest?: readonly [wide: number, deep: number];
   apart?: number;
   isRound?: boolean;
+  wears?: readonly WornThing[];
 } = {}) {
   type Box = readonly [middle: readonly number[], half: readonly number[], joint: number];
   const between = (a: string, b: string, wide: number, deep: number, share = 0.5): Box => {
@@ -127,8 +131,12 @@ export function body({
   const skeleton = new Skeleton(JOINTS, BIND);
   const limits = new JointLimits(JOINTS, REST, personLimits(JOINTS, REST, PARTS));
   /* Baked once for each build there is, and a touch of their own for everybody: it remembers how their hands lie. */
-  const key = JSON.stringify([hips, belly, chest, apart, isRound]);
-  const solid = SOLIDS.get(key) ?? bakeSolid([built(mesh)], { cell: 0.01 });
+  const key = JSON.stringify([hips, belly, chest, apart, isRound, wears]);
+  const solid =
+    SOLIDS.get(key) ??
+    bakeSolid([built(mesh), ...(wears.length > 0 ? [wornThings(JOINTS, REST, wears)] : [])], {
+      cell: 0.01,
+    });
   SOLIDS.set(key, solid);
   const touch = new BodyTouch(skeleton, solid, personHands(JOINTS, REST, PARTS), { limits });
   return { skeleton, touch, limits };

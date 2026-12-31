@@ -28,14 +28,29 @@ import {
 } from './cloudState.ts';
 import type { MassMap } from './cloudMasses.ts';
 
-/** What clouds are made with, and how much is spent on them. Fixed for as long as they live. */
-export interface CloudOptions {
-  /** The noise they are carved from, `buildCloudNoise`'s, or a promise of it from a worker. */
-  readonly noise: CloudNoise | Promise<CloudNoise>;
+/** How much is spent on clouds. */
+export interface CloudDetail {
   /** How large their own picture is beside the frame, each way. 0.5 unless stated; 0.25 for a phone. */
   readonly resolution?: number;
   /** How finely a line of sight is followed, 1 unless stated. Half is about twice as fast, and coarser. */
   readonly fineness?: number;
+}
+
+/**
+ * Four levels of it, the lightest first, for a `LevelGovernor` or a menu: `clouds.tune(CLOUD_LEVELS[level])`. A sky full of heaps over the
+ * example's sea took a phone of 2023 fifty milliseconds a frame at the last of them, twenty-two at the third, and sixteen at the second.
+ */
+export const CLOUD_LEVELS: readonly Required<CloudDetail>[] = [
+  { resolution: 0.25, fineness: 0.5 },
+  { resolution: 0.25, fineness: 0.7 },
+  { resolution: 0.35, fineness: 0.8 },
+  { resolution: 0.5, fineness: 1 },
+];
+
+/** What clouds are made with. */
+export interface CloudOptions extends CloudDetail {
+  /** The noise they are carved from, `buildCloudNoise`'s, or a promise of it from a worker. */
+  readonly noise: CloudNoise | Promise<CloudNoise>;
   /** Whether they shade the world under them. True unless stated; each other they always shade. */
   readonly shadows?: boolean;
   /** How far about the camera their shadow reaches, in metres. 20,000 unless stated. */
@@ -71,7 +86,7 @@ const LOW_SUN = 0.05;
 export class Clouds {
   private readonly handle: PassHandle;
   private readonly values: CloudValues = createCloudValues();
-  private readonly resolution: number;
+  private resolution = 0.5;
   private readonly shadows: boolean;
   private device: PassDevice | null = null;
   private gl: CloudsGl | null = null;
@@ -95,10 +110,8 @@ export class Clouds {
     private readonly renderer: CloudRenderer,
     options: CloudOptions,
   ) {
-    this.resolution = Math.min(Math.max(options.resolution ?? 0.5, 0.1), 1);
     this.shadows = options.shadows ?? true;
-    const fineness = Math.min(Math.max(options.fineness ?? 1, 0.25), 4);
-    this.values.uStride.set([28 / fineness, 0.0045 / fineness]);
+    this.tune({ resolution: options.resolution ?? 0.5, fineness: options.fineness ?? 1 });
     this.values.uShadowPlan[2] = Math.max(options.shadowReach ?? 20_000, 100);
     if (options.noise instanceof Promise) {
       void options.noise.then((noise) => this.carve(noise));
@@ -137,6 +150,14 @@ export class Clouds {
     else if (device.gl.getExtension('EXT_color_buffer_float') !== null)
       this.gl = new CloudsGl(device.gl);
     else console.warn('clouds: this context cannot draw into half floats, so there are none');
+  }
+
+  /** Spend more or less on them from the next frame. What is left out stays as it is. */
+  tune({ resolution, fineness }: CloudDetail): void {
+    if (resolution !== undefined) this.resolution = Math.min(Math.max(resolution, 0.1), 1);
+    if (fineness === undefined) return;
+    const fine = Math.min(Math.max(fineness, 0.25), 4);
+    this.values.uStride.set([28 / fine, 0.0045 / fine]);
   }
 
   /** What the sky holds from now on. Not a per-frame call: what is put by hand is worked out here. */

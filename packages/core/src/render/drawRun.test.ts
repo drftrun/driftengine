@@ -61,6 +61,8 @@ describe('the draws WebGL2 holds back', () => {
     'onContextLost',
     'onContextRestored',
     'onOutOfMemory',
+    'onPictureLost',
+    'checkPictures',
     'heldBytes',
     'textWidth',
     'snapTextCellSize',

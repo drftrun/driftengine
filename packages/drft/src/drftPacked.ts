@@ -19,7 +19,8 @@
  *
  *     0  u32  how long the chunk it stands for is
  *     4  u32  how many sections
- *     8  twelve bytes a section: u8 how (0 as it is, 1 vertices, 2 triangles, and since 1.31 3 lanes and 4 counted), u8 how
+ *     8  twelve bytes a section: u8 how (0 as it is, 1 vertices, 2 triangles, since 1.31 3 lanes and 4 counted, and since 1.32 5 one
+ *        plane of `planes.ts`, 6 triangles in such a plane, after a u32 of how long they are in there, and 7 a table by columns), u8 how
  *        many bytes a number of a lane has, u16 stride, u32 bytes it comes to, u32 bytes it takes here
  *     .. the sections, one after another, each from a multiple of four
  */
@@ -28,6 +29,8 @@ import {
   CHUNK_ANMP,
   CHUNK_DATA,
   CHUNK_DATP,
+  CHUNK_MNRM,
+  CHUNK_MNRP,
   CHUNK_MORP,
   CHUNK_MRPP,
   CHUNK_MSHP,
@@ -43,7 +46,15 @@ import { dataSections } from './drftData.ts';
 import { clipSections } from './drftSkin.ts';
 import { quantisedSections } from './drftQuantised.ts';
 import type { Precision } from './drftQuantised.ts';
-import { packCounted, packLanes, unpackCounted, unpackLanes } from './lanes.ts';
+import {
+  packColumns,
+  packCounted,
+  packLanes,
+  unpackColumns,
+  unpackCounted,
+  unpackLanes,
+} from './lanes.ts';
+import { packPlane, unpackPlane } from './planes.ts';
 import { decodeMeshopt } from './meshopt.ts';
 import type { MeshoptView } from './meshopt.ts';
 import { encodeMeshopt } from './meshoptEncode.ts';
@@ -55,6 +66,10 @@ export interface Section {
   readonly stride?: number;
   /** How many bytes one of its numbers has, where that is known: a difference is then of numbers and not of bytes. */
   readonly unit?: 1 | 2 | 4;
+  /** How many bytes come again row for row, where that is more than an element may have: a table of a hundred columns is told a column at a time. */
+  readonly row?: number;
+  /** Words, or numbers in no elements: worth trying as they are by what repeats. */
+  readonly isLoose?: boolean;
   /** Floats that may be rounded, and by which of a `Precision`'s measures, or by a power of two of their own. */
   readonly count?: 'position' | number;
 }
@@ -64,6 +79,11 @@ const VERTICES = 1;
 const TRIANGLES = 2;
 const LANES = 3;
 const COUNTED = 4;
+const PLANE = 5;
+const PLANED_TRIANGLES = 6;
+const COLUMNS = 7;
+/** The longest row a section can say. */
+const LONGEST_ROW = 65_535;
 const HEADER = 8;
 const ENTRY = 12;
 
@@ -71,6 +91,7 @@ const STANDS_FOR = new Map([
   [CHUNK_MSHP, CHUNK_MSHQ],
   [CHUNK_MRPP, CHUNK_MORP],
   [CHUNK_ANMP, CHUNK_ANIM],
+  [CHUNK_MNRP, CHUNK_MNRM],
   [CHUNK_SHDP, CHUNK_SHDW],
   [CHUNK_DATP, CHUNK_DATA],
 ]);
@@ -118,7 +139,20 @@ export function unpackChunk(
       out.set(decodeMeshopt(bytes, { mode, count: comes / stride, byteStride: stride }), to);
     } else if (how === LANES) out.set(unpackLanes(bytes, comes, stride, unit), to);
     else if (how === COUNTED) out.set(unpackCounted(bytes, comes), to);
-    else throw new DrftError(`${name} has a section packed in way ${how}, which is none it has`);
+    else if (how === COLUMNS) out.set(unpackColumns(bytes, comes, stride, unit), to);
+    else if (how === PLANE) out.set(unpackPlane(bytes, comes), to);
+    else if (how === PLANED_TRIANGLES) {
+      if (stride === 0 || comes % stride !== 0 || takes < 5)
+        throw new DrftError(`${name} has ${comes} bytes in triangles of ${stride}`);
+      const inner = view.getUint32(at, true);
+      /* Told by itself and so held to what it can be: no triangle takes more than its indices do. */
+      if (inner > comes + 1024) throw new DrftError(`${name} has triangles longer than they are`);
+      const told = unpackPlane(bytes.subarray(4), inner);
+      out.set(
+        decodeMeshopt(told, { mode: 'TRIANGLES', count: comes / stride, byteStride: stride }),
+        to,
+      );
+    } else throw new DrftError(`${name} has a section packed in way ${how}, which is none it has`);
     to += comes;
     at = align(at + takes);
   }
@@ -145,6 +179,20 @@ const PACKS = new Map<
   [CHUNK_DATA, { as: CHUNK_DATP, cut: dataSections }],
 ]);
 
+/** What only `packSmallest` packs, since a reader before 1.32 knows no such chunk. */
+const PACKS_SMALLEST: typeof PACKS = new Map([
+  [
+    CHUNK_MNRM,
+    {
+      as: CHUNK_MNRP,
+      cut: (bytes) => [
+        { length: 8 },
+        { length: bytes.length - 8, as: 'vertices', stride: 4, unit: 4, isLoose: true },
+      ],
+    },
+  ],
+]);
+
 /** What `DrftSource.pack` is: `packChunk`. */
 export type ChunkPacker = (
   code: number,
@@ -161,6 +209,15 @@ export const packFiner =
     packedAs(code, bytes, precision);
 
 /**
+ * As `packFiner`, and then once more by what repeats in it, for a reader of 1.32 and later: a sixth less for a person, and a half where a face has many shapes. **A reader before that refuses the
+ * file**, and it takes some seconds to write.
+ */
+export const packSmallest =
+  (precision: Precision): ChunkPacker =>
+  (code, bytes) =>
+    packedAs(code, bytes, precision, true);
+
+/**
  * A chunk packed, or itself where it has no packed form or that would be no shorter. Handed to `writeDrft` as
  * `pack`, for a container that is downloaded.
  */
@@ -170,22 +227,33 @@ function packedAs(
   code: number,
   bytes: Uint8Array,
   precision: Precision | undefined,
+  isSmallest = false,
 ): { readonly code: number; readonly bytes: Uint8Array } {
-  const pack = PACKS.get(code);
+  const pack = PACKS.get(code) ?? (isSmallest ? PACKS_SMALLEST.get(code) : undefined);
   if (pack === undefined) return { code, bytes };
   const made: { how: number; unit: number; stride: number; comes: number; bytes: Uint8Array }[] =
     [];
   const plain = (part: Uint8Array): void => {
-    if (part.length > 0)
+    const plane = isSmallest && part.length > 64 ? packPlane(part, true) : part;
+    if (plane.length < part.length)
+      made.push({ how: PLANE, unit: 0, stride: 0, comes: part.length, bytes: plane });
+    else if (part.length > 0)
       made.push({ how: PLAIN, unit: 0, stride: 0, comes: part.length, bytes: part });
   };
   let from = 0;
-  for (const { length, as, stride = 4, unit = 1, count } of pack.cut(bytes)) {
+  for (const { length, as, stride = 4, unit = 1, row = stride, count, isLoose = false } of pack.cut(
+    bytes,
+  )) {
     const part = bytes.subarray(from, from + length);
     from += length;
     if (precision !== undefined && count !== undefined && length > 0 && length % stride === 0) {
       const power = count === 'position' ? Math.floor(Math.log2(precision.position * 2)) : count;
-      const counted = packCounted(new Float32Array(part.slice().buffer), stride / 4, power);
+      const counted = packCounted(
+        new Float32Array(part.slice().buffer),
+        stride / 4,
+        power,
+        isSmallest,
+      );
       if (counted !== null && counted.length < length) {
         made.push({ how: COUNTED, unit: 0, stride, comes: length, bytes: counted });
         continue;
@@ -203,10 +271,32 @@ function packedAs(
             byteStride: stride,
           });
     if (precision !== undefined && as === 'vertices' && whole > 0) {
-      const lanes = packLanes(part.subarray(0, whole), stride, unit);
-      if (lanes.length < Math.min(whole, small?.length ?? whole)) {
-        made.push({ how: LANES, unit, stride, comes: whole, bytes: lanes });
-        plain(part.subarray(whole));
+      const ways = [stride, ...(row !== stride && row <= LONGEST_ROW ? [row] : [])]
+        .filter((wide) => length >= wide)
+        .map((wide) => {
+          const comes = length - (length % wide);
+          const lanes = packLanes(part.subarray(0, comes), wide, unit, isSmallest);
+          return { how: LANES, unit, stride: wide, comes, bytes: lanes };
+        });
+      if (isSmallest && row !== stride && row <= LONGEST_ROW && length >= row) {
+        const comes = length - (length % row);
+        const columns = packColumns(part.subarray(0, comes), row, unit);
+        ways.push({ how: COLUMNS, unit, stride: row, comes, bytes: columns });
+      }
+      const [best] = ways.sort(
+        (a, b) => a.bytes.length + length - a.comes - (b.bytes.length + length - b.comes),
+      );
+      const other = isSmallest && isLoose ? packPlane(part, true).length : length;
+      if (
+        best !== undefined &&
+        best.bytes.length < Math.min(best.comes, small?.length ?? whole, other)
+      ) {
+        made.push(best);
+        plain(part.subarray(best.comes));
+        continue;
+      }
+      if (other < Math.min(length, small?.length ?? length)) {
+        plain(part);
         continue;
       }
     }
@@ -215,6 +305,17 @@ function packedAs(
       continue;
     }
     const how = as === 'triangles' ? TRIANGLES : VERTICES;
+    if (isSmallest && as === 'triangles') {
+      const plane = packPlane(small, true);
+      if (plane.length + 4 < small.length) {
+        const told = new Uint8Array(plane.length + 4);
+        new DataView(told.buffer).setUint32(0, small.length, true);
+        told.set(plane, 4);
+        made.push({ how: PLANED_TRIANGLES, unit: 0, stride, comes: whole, bytes: told });
+        plain(part.subarray(whole));
+        continue;
+      }
+    }
     made.push({ how, unit: 0, stride, comes: whole, bytes: small });
     plain(part.subarray(whole));
   }

@@ -13,7 +13,7 @@
  */
 import type { AnimationClip, MeshData } from '@driftengine/drft';
 import type { JointRef, PersonJoints } from '../alive/standing.ts';
-import { trunkOf } from '../alive/standing.ts';
+import { jointOf, trunkOf } from '../alive/standing.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import { createPose } from '../pose.ts';
@@ -24,11 +24,16 @@ import type { Frames } from '../take/frames.ts';
 import { clipOf, framesOf, placesIn } from '../take/frames.ts';
 import { planted } from '../take/planted.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
-import { KeptApart } from '../touch/keptApart.ts';
 import { legsRound } from './legsRound.ts';
+import { evenElbows, evenHands } from './evenElbows.ts';
+import { LowHands } from './lowHands.ts';
 import { HoldOn } from './pairHold.ts';
 import { PairLegs } from './pairLegs.ts';
 import type { PairLeg } from './pairLegs.ts';
+import { PRESS, PairWays } from './pairWays.ts';
+import type { Holding } from './pairWays.ts';
+import { LandsOn } from './pairLands.ts';
+import type { PairLand } from './pairLands.ts';
 
 /** One of the two: their movement, and the body that does it. */
 export interface PairSide {
@@ -64,6 +69,8 @@ export interface PairOptions {
   /** Where the second stands as it begins, from the first: to their left, ahead, and how far turned to the left, in metres and radians. */
   readonly place: readonly [number, number, number];
   readonly holds?: readonly PairHold[];
+  /** Blows of one that land on the other: each is on them at its moment where it was as they were recorded, two centimetres deep. */
+  readonly lands?: readonly PairLand[];
   readonly ease?: number;
   readonly rate?: number;
 }
@@ -74,6 +81,8 @@ export interface PairFitted {
   readonly off: readonly number[];
   /** How deep its hand and its forearm were in whom it holds then, at most, in metres: a centimetre is flesh, and three are a hand in somebody. */
   readonly inside: readonly { readonly hand: number; readonly arm: number }[];
+  /** How far each blow of `lands` is from where it landed as it was recorded, in metres: NaN for one that did not land there either. */
+  readonly landed: readonly number[];
   /** How deep each leg of the two is in the other one, before and after: the first's left and right, and then the second's. */
   readonly legs: readonly PairLeg[];
   /** How deep the two were in each other at most, before and after, in metres. */
@@ -94,12 +103,69 @@ const PRESSES = 0.1;
 /** In so many pictures of a hold it is asked how it goes. */
 const ASKED = 5;
 
-/** Bring two movements that were recorded together onto two other bodies, so that a hand is on the shoulder and not in it. */
-export function fitPair(
-  one: PairSide,
-  two: PairSide,
-  { place, holds = [], ease = 0.18, rate = 60 }: PairOptions,
-): PairFitted {
+/** A hold is off where its palm stays farther than this from its place, in metres. */
+const HOLDS = 0.02;
+/**
+ * By how much farther than its arm is long somebody is let reach, in metres, and whether what they lean after it is counted beforehand. One after the other, and what came out best is taken:
+ * they lean into it, and how far says no number beforehand.
+ */
+type Counts = 'nothing' | 'lean' | 'room';
+const TRIES: readonly (readonly [reach: number, counts: Counts])[] = [
+  [Infinity, 'nothing'],
+  [Infinity, 'room'],
+  [Infinity, 'lean'],
+  [0.14, 'nothing'],
+  [0.07, 'lean'],
+  [0.07, 'room'],
+  [0, 'nothing'],
+];
+/** So little is as good as nothing, in metres by seconds: then nothing more is tried. */
+const HARDLY = 0.002;
+/** What a metre in each other is beside one that a hand is off: at the deepest, and for a second. */
+const IN_EACH_OTHER = 0.25;
+const FOR_LONG = 2;
+/** And one that a blow is off, beside a hand that holds: said as much as that, a shin that landed was had for two bodies in each other all the way through. */
+const LANDED = 0.35;
+
+/**
+ * Bring two movements that were recorded together onto two other bodies, so that a hand is on the shoulder and not in it.
+ *
+ * As far out of each other as they need to be; and where a hand does not get to whom it holds for it, again and nearer, until all of them hold or it is of no more use. So a pair whose
+ * hands hold at once is done once, and one that cannot takes up to four times as long.
+ */
+export function fitPair(one: PairSide, two: PairSide, options: PairOptions): PairFitted {
+  const both = pairOf(one, two, options);
+  let best = TRIES[0] as (typeof TRIES)[number];
+  let least = Infinity;
+  /* Their legs are brought round each other once, in the attempt that is taken: that is half of the time one takes, and says nothing of which it is. */
+  for (const one of TRIES) {
+    const { fitted, pressed } = fitWithin(both, options, ...one, false);
+    const landed = fitted.landed.filter((far) => !Number.isNaN(far));
+    const beyond = (all: readonly number[]): number =>
+      all.reduce((sum, far) => sum + Math.max(0, far - HOLDS), 0);
+    const wrong =
+      beyond(fitted.off) +
+      LANDED * beyond(landed) +
+      IN_EACH_OTHER * fitted.after +
+      FOR_LONG * pressed;
+    if (wrong < least) [least, best] = [wrong, one];
+    if (beyond(fitted.off) + beyond(landed) === 0 && pressed < HARDLY) break;
+  }
+  return fitWithin(both, options, ...best, true).fitted;
+}
+
+/** The two as they were recorded, and what is asked of them once and not for every reach. */
+interface Pair {
+  readonly both: readonly [Side, Side];
+  readonly given: readonly { readonly turns: Float32Array; readonly moves: Float32Array }[];
+  readonly count: number;
+  readonly legs: PairLegs;
+  readonly legsBefore: ReturnType<PairLegs['deepest']>;
+  readonly ways: PairWays;
+  readonly lands: readonly LandsOn[];
+}
+
+function pairOf(one: PairSide, two: PairSide, { place, lands = [], rate = 60 }: PairOptions): Pair {
   if (one.skeleton === two.skeleton || one.touch === two.touch)
     throw new Error(
       'fitPair: two people of one kind need a skeleton and a touch each, or each is posed as the other',
@@ -118,39 +184,73 @@ export function fitPair(
   }) as unknown as readonly [Side, Side];
   const [a, b] = both;
   const count = Math.min(a.frames.count, b.frames.count);
-  for (const side of both) side.frames.count = count;
-  const dt = 1 / rate;
-
+  for (const side of both) {
+    side.frames.count = count;
+    side.low = new LowHands(side.skeleton, side.person, side.hips, count);
+  }
   const legs = new PairLegs(both);
   const poseBoth = (f: number): void => {
     for (const side of both) poses(side, f);
   };
-  const legsBefore = legs.deepest(count, poseBoth);
+  const landing = lands.map((land) => new LandsOn(land, both));
+  for (const one of landing) one.finds(poseBoth, count, rate);
+  for (const one of landing) one.makesWay(landing);
+  return {
+    both,
+    lands: landing,
+    given: both.map(({ frames }) => ({ turns: frames.turns.slice(), moves: frames.moves.slice() })),
+    count,
+    legs,
+    legsBefore: legs.deepest(count, poseBoth),
+    ways: new PairWays(both, count, rate, legs, poseBoth),
+  };
+}
+
+/** The same, with nobody drawn farther from whom they hold than their arm and `reach` go. */
+function fitWithin(
+  { both, given, count, legs, legsBefore, ways, lands }: Pair,
+  { holds = [], ease = 0.18, rate = 60 }: PairOptions,
+  reach: number,
+  counts: Counts,
+  withLegs: boolean,
+): { readonly fitted: PairFitted; readonly pressed: number } {
+  const [a, b] = both;
+  both.forEach(({ frames }, i) => {
+    frames.turns.set((given[i] as { turns: Float32Array }).turns);
+    frames.moves.set((given[i] as { moves: Float32Array }).moves);
+  });
+  /* What a body was kept off in the attempt before is nothing to this one. */
+  for (const { touch } of both) touch.forget();
+  const dt = 1 / rate;
+  const poseBoth = (f: number): void => {
+    for (const side of both) poses(side, f);
+  };
 
   const stood = both.map(({ frames, joints, rest, person }) =>
     onGround(frames, placesIn(frames, joints, rest), joints, person),
   );
-  const { before, most } = drawnApart(both, count, rate, legs, stood);
-  legsRound(
-    both,
-    legs,
-    stood.map(({ down }) => down),
-    count,
-    Math.round(BEFORE * rate),
-    poseBoth,
-  );
+  const { before } = ways;
+  const reaches = holds.map((hold) => new Reach(hold, both, ease));
+  const most = drawnApart(both, count, ways.choose([...reaches, ...lands], reach, counts), stood);
+  if (withLegs)
+    legsRound(
+      both,
+      legs,
+      stood.map(({ down }) => down),
+      count,
+      Math.round(BEFORE * rate),
+      poseBoth,
+      rate,
+      reaches,
+    );
 
+  /* Asked of what comes out: an arm that reaches takes its trunk along, and into whom it was just drawn out of. */
+  const told = (): void => {
+    const deep = a.touch.overlaps({ touch: b.touch, model: b.at, mine: a.at });
+    after = Math.max(after, deep);
+    pressed += Math.max(0, deep - PRESS) * dt;
+  };
   /* Hands off whom they are in, as they go. What holds is put where it holds after this. */
-  let after = 0;
-  for (let f = 0; f < count; f += 1) {
-    for (const side of both) poses(side, f);
-    after = Math.max(after, a.touch.overlaps({ touch: b.touch, model: b.at, mine: a.at }));
-    a.touch.keepOff(a.pose, { touch: b.touch, model: b.at, mine: a.at }, undefined, dt);
-    b.touch.keepOff(b.pose, { touch: a.touch, model: a.at, mine: b.at }, undefined, dt);
-    for (const { frames, joints, pose } of both)
-      frames.turns.set(pose.rotation, f * joints.length * 4);
-  }
-
   const last = (count - 1) / rate;
   const grips = holds.map((hold) => ({
     on: new HoldOn(hold, both[hold.by], both[hold.by === 0 ? 1 : 0]),
@@ -158,6 +258,26 @@ export function fitPair(
     ends: hold.ends ?? Infinity,
     isChosen: false,
   }));
+  let after = 0;
+  /** How deep and for how long, in metres by seconds, beyond what two who lean on each other are. */
+  let pressed = 0;
+  for (let f = 0; f < count; f += 1) {
+    for (const side of both) poses(side, f);
+    a.touch.keepOff(a.pose, { touch: b.touch, model: b.at, mine: a.at }, undefined, dt);
+    b.touch.keepOff(b.pose, { touch: a.touch, model: a.at, mine: b.at }, undefined, dt);
+    for (const { frames, joints, pose, low } of both) {
+      const o = f * joints.length * 4;
+      low.sees(f, pose, frames.turns, o);
+      /* Its legs are kept off as they are found. */
+      frames.turns.set(pose.rotation, o);
+    }
+  }
+
+  for (const { low, frames, joints } of both) {
+    low.settles(rate);
+    for (let f = 0; f < count; f += 1) low.writes(f, frames.turns, f * joints.length * 4);
+  }
+
   /* An arm that reaches takes the trunk along, and the other arm with it: where somebody holds with both, each is chosen once more with the other one where it is. */
   for (const grip of [
     ...grips,
@@ -225,24 +345,54 @@ export function fitPair(
         frames.turns.set(pose.rotation, f * joints.length * 4);
         frames.moves.set(pose.translation, f * joints.length * 3);
       }
+      for (const { skeleton, pose } of both) skeleton.applyPose(pose);
+      told();
     }
     if (!isLast) grips.forEach(({ on }, i) => on.presses(needs[i] as Float64Array, wide));
+  }
+  for (const one of lands) one.aims(poseBoth, rate);
+  for (let f = 0; f < count && lands.length > 0; f += 1) {
+    const now = f / rate;
+    poseBoth(f);
+    let isAny = false;
+    for (const one of lands) isAny = one.lands(now) || isAny;
+    for (const one of lands) one.told(now, rate);
+    if (!isAny) continue;
+    for (const { frames, joints, pose } of both)
+      frames.turns.set(pose.rotation, f * joints.length * 4);
+  }
+  both.forEach((side, i) => {
+    const { turns } = given[i] as { turns: Float32Array };
+    const stands = (f: number): void => poses(side, f);
+    evenHands(side, turns, count, rate, stands, (hand, f) =>
+      grips.some(
+        ({ on: { hold }, starts, ends }) =>
+          hold.by === i && hold.hand === hand && f / rate >= starts && f / rate <= ends,
+      ),
+    );
+    evenElbows(side, turns, count, rate, stands);
+  });
+  for (let f = 0; f < count && grips.length === 0; f += 1) {
+    poseBoth(f);
+    told();
   }
   const clips = both.map(({ frames, clip, rest }) =>
     clipOf({ ...frames, count }, clip.name, rest),
   ) as unknown as readonly [AnimationClip, AnimationClip];
-  return {
+  const fitted = {
     clips,
     off: grips.map(({ on }) => on.off),
+    landed: lands.map(({ off }) => off),
     inside: grips.map(({ on: { inside } }) => ({
       hand: Math.max(0, inside.hand),
       arm: Math.max(0, inside.arm),
     })),
-    legs: legs.told(legsBefore, legs.deepest(count, poseBoth), rate),
+    legs: legs.told(legsBefore, withLegs ? legs.deepest(count, poseBoth) : legsBefore, rate),
     before,
     after,
     apart: most,
   };
+  return { fitted, pressed };
 }
 
 interface Side extends PairSide {
@@ -252,6 +402,7 @@ interface Side extends PairSide {
   readonly hips: number;
   readonly pose: Pose;
   readonly at: Float32Array;
+  low: LowHands;
 }
 
 /** One of them as they are in a picture, from where they stand as it begins. */
@@ -265,135 +416,95 @@ function poses({ frames, joints, pose, rest, base, at, skeleton }: Side, f: numb
   skeleton.applyPose(pose);
 }
 
-/** Both drawn out of each other in all of their pictures, in time and evenly, with their feet where they stand. Answers how deep they were and how far apart they were drawn at most. */
+/**
+ * An arm that holds: how long it is, and how far it is to whom it holds.
+ *
+ * **What holds comes before a leg.** A knee that is in a belly is drawn out of it by both standing farther apart, and in a throw that was forty centimetres: every leg was free, and both hands
+ * held on to nothing, a forearm's length from whom they threw. A hold is what makes it one, so an arm that is too short costs more than anything else does; what is left of a leg is told.
+ */
+class Reach implements Holding {
+  readonly arm: number;
+  readonly by: 0 | 1;
+  private readonly shoulder: number;
+  private readonly on: number;
+  private readonly next: number;
+  private readonly along: number;
+  constructor(
+    private readonly hold: PairHold,
+    private readonly both: readonly [Side, Side],
+    private readonly ease: number,
+  ) {
+    this.by = hold.by;
+    const { joints, person, rest } = both[hold.by];
+    const { upperArm, forearm, hand } = person[hold.hand];
+    const long = (ref: JointRef): number => {
+      const j = jointOf(joints, ref) * 3;
+      return Math.hypot(...rest.translation.subarray(j, j + 3));
+    };
+    this.shoulder = jointOf(joints, upperArm);
+    this.arm = long(forearm) + long(hand);
+    const theirs = both[hold.by === 0 ? 1 : 0].joints;
+    this.on = jointOf(theirs, hold.on);
+    this.next = theirs.findIndex(({ parent }) => parent === this.on);
+    this.along = this.next < 0 ? 0 : (hold.along ?? 0);
+  }
+
+  toward = (now: number): readonly [number, number, number] | null => {
+    const { starts = -Infinity, ends = Infinity } = this.hold;
+    if (now < starts - this.ease || now > ends + this.ease) return null;
+    const shoulder = placed(this.both[this.by], this.shoulder);
+    const other = this.both[this.by === 0 ? 1 : 0];
+    const held = placed(other, this.on);
+    if (this.along > 0) {
+      const next = placed(other, this.next);
+      for (let c = 0; c < 3; c += 1) held[c]! += (next[c]! - held[c]!) * this.along;
+    }
+    return held.map((x, c) => x - (shoulder[c] as number)) as unknown as [number, number, number];
+  };
+}
+/** Where a joint of somebody is in the room. */
+function placed({ skeleton: { world }, at }: Side, joint: number): [number, number, number] {
+  const o = joint * 16 + 12;
+  return [0, 1, 2].map(
+    (c) =>
+      (at[c] as number) * (world[o] as number) +
+      (at[4 + c] as number) * (world[o + 1] as number) +
+      (at[8 + c] as number) * (world[o + 2] as number) +
+      (at[12 + c] as number),
+  ) as [number, number, number];
+}
+
+/** Both moved out of each other as was chosen, with their feet where they stand. Answers how far apart they were drawn at most. */
 function drawnApart(
   both: readonly [Side, Side],
   count: number,
-  rate: number,
-  legs: PairLegs,
+  ways: readonly [Float64Array, Float64Array],
   stood: readonly OnGround[],
-): { before: number; most: number } {
-  const [a, b] = both;
-  const apart = new KeptApart();
-  let [before, most] = [0, 0];
-  const goes = both.map(() => new Float64Array(count * 2));
-  const under = both.map(() => new Float32Array(16));
+): number {
+  let most = 0;
   for (let f = 0; f < count; f += 1) {
-    both.forEach((side, i) => {
-      const { hips, at, pose } = side;
-      poses(side, f);
-      /* What is drawn apart is where they are, which is under their hips. */
-      const [x, z] = [
-        pose.translation[hips * 3] as number,
-        pose.translation[hips * 3 + 2] as number,
-      ];
-      pose.translation[hips * 3] = pose.translation[hips * 3 + 2] = 0;
-      for (const [r, k] of [
-        [12, 0],
-        [14, 2],
-      ] as const)
-        at[r] = (at[r] as number) + (at[k] as number) * x + (at[8 + k] as number) * z;
-      under[i]!.set(at);
-      side.skeleton.applyPose(pose);
-    });
-    before = Math.max(before, a.touch.overlaps({ touch: b.touch, model: b.at, mine: a.at }));
-    apart.step(
-      { touch: a.touch, at: a.at, weight: a.weight ?? 1 },
-      { touch: b.touch, at: b.at, weight: b.weight ?? 1 },
-      1 / rate,
+    const by = [0, 1, 2].map(
+      (c) => (ways[1][f * 3 + c] as number) - (ways[0][f * 3 + c] as number),
     );
-    landed(both, legs);
-    both.forEach(({ at }, i) => {
-      goes[i]![f * 2] = (at[12] as number) - (under[i]![12] as number);
-      goes[i]![f * 2 + 1] = (at[14] as number) - (under[i]![14] as number);
-    });
+    most = Math.max(most, Math.hypot(...by));
   }
   both.forEach((side, i) => {
     const { frames, joints, rest, person, hips, base } = side;
-    const by = inTime(goes[i] as Float64Array, Math.round(BEFORE * rate));
+    const by = ways[i] as Float64Array;
     const n = joints.length;
     const [c, s] = [Math.cos(base[2]), Math.sin(base[2])];
     let far = 0;
     for (let f = 0; f < count; f += 1) {
-      const [x, z] = [by[f * 2] as number, by[f * 2 + 1] as number];
+      const [x, y, z] = [by[f * 3] as number, by[f * 3 + 1] as number, by[f * 3 + 2] as number];
       const o = (f * n + hips) * 3;
       frames.moves[o] = (frames.moves[o] as number) + c * x - s * z;
+      frames.moves[o + 1] = (frames.moves[o + 1] as number) + y;
       frames.moves[o + 2] = (frames.moves[o + 2] as number) + s * x + c * z;
-      far = Math.max(far, Math.hypot(x, z));
+      far = Math.max(far, Math.hypot(x, y, z));
     }
-    most += far;
     /* A foot that stood in the recording stands, wherever the rest of them is drawn. */
     if (far > 1e-4)
       planted(frames, placesIn(frames, joints, rest), stood[i]!, joints, person, rest);
   });
-  return { before, most };
-}
-
-/** A knee or a boot that lands goes into them by this, in metres. */
-const LANDS = 0.012;
-/** Both a little farther apart in this picture, until no leg of either is in the trunk of the other by more than one that lands. Left as they were where that is no way out: a leg that is round somebody's back. */
-function landed(both: readonly [Side, Side], legs: PairLegs): void {
-  const [a, b] = both.map(({ at }) => at) as [Float32Array, Float32Array];
-  const [x, z] = [(a[12] as number) - (b[12] as number), (a[14] as number) - (b[14] as number)];
-  const long = Math.hypot(x, z);
-  if (long < 1e-3) return;
-  const [mine, theirs] = both.map(({ weight = 1 }) => weight) as [number, number];
-  /* Shared as their trunks are: whoever weighs nothing here is not moved. */
-  const goes = mine > 0 ? (theirs > 0 ? theirs / (mine + theirs) : 1) : 0;
-  const other = theirs > 0 ? 1 - goes : 0;
-  if (goes + other === 0) return;
-  const move = (by: number): void => {
-    for (const [at, share] of [
-      [a, goes],
-      [b, -other],
-    ] as const) {
-      at[12] = (at[12] as number) + (x / long) * by * share;
-      at[14] = (at[14] as number) + (z / long) * by * share;
-    }
-  };
-  legs.follow();
-  let deep = legs.inTrunk();
-  for (let k = 0; k < 6 && deep > LANDS + 0.002; k += 1) {
-    const by = deep - LANDS;
-    move(by);
-    const now = legs.inTrunk();
-    if (now > deep - by * 0.25) {
-      move(-by);
-      return;
-    }
-    deep = now;
-  }
-}
-
-/** As far as it has to be in every picture and before it: the most there is within so many pictures, evened out over as many. */
-function inTime(goes: Float64Array, wide: number): Float64Array {
-  const count = goes.length / 2;
-  const far = Array.from({ length: count }, (_, f) => Math.hypot(goes[f * 2]!, goes[f * 2 + 1]!));
-  const round = (f: number): number[] =>
-    Array.from({ length: wide * 2 + 1 }, (_, k) => Math.max(0, Math.min(count - 1, f + k - wide)));
-  /* The most within twice that and then the mean of it twice within half: never less than what is needed. */
-  const top = far.map((_, f) => Math.max(...round(f).map((k) => far[k] as number)));
-  const half = Math.max(1, wide >> 1);
-  const even = (line: readonly number[]): number[] =>
-    line.map((_, f) => {
-      let sum = 0;
-      for (let k = -half; k <= half; k += 1)
-        sum += line[Math.max(0, Math.min(count - 1, f + k))] as number;
-      return sum / (half * 2 + 1);
-    });
-  const much = even(even(top));
-  const out = new Float64Array(goes.length);
-  for (let f = 0; f < count; f += 1) {
-    /* Along the way they went round about then. */
-    let [x, z] = [0, 0];
-    for (const k of round(f)) {
-      x += goes[k * 2] as number;
-      z += goes[k * 2 + 1] as number;
-    }
-    const long = Math.hypot(x, z);
-    if (long < 1e-9) continue;
-    out[f * 2] = (x / long) * (much[f] as number);
-    out[f * 2 + 1] = (z / long) * (much[f] as number);
-  }
-  return out;
+  return most;
 }

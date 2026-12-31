@@ -27,6 +27,8 @@ export interface CheckOptions {
   readonly stand?: readonly Triple[];
   /** How high the eyes are. */
   readonly eyes?: number;
+  /** How far behind their head the camera is, in metres: then it is looked from there as well, eight ways, as near as what is solid lets it. */
+  readonly camera?: number;
   /** A room all round: a line that goes up and meets nothing is a hole as well. */
   readonly closed?: boolean;
   /** What is bumped into, where that is another mesh than what is seen. */
@@ -234,8 +236,17 @@ export function checkLevel(
   level: LevelTriangles,
   options: CheckOptions = {},
 ): { readonly found: Found[]; readonly places: number; readonly rays: number } {
-  const { eyes = 1.6, closed = false, leave = [], across = 96, solids, shadows = [] } = options;
+  const {
+    eyes = 1.6,
+    closed = false,
+    leave = [],
+    across = 96,
+    solids,
+    shadows = [],
+    camera,
+  } = options;
   const sight = new Sight(level);
+  const solid = solids === undefined ? sight : new Sight(solids);
   const isLeft = ({
     name,
     material,
@@ -275,16 +286,23 @@ export function checkLevel(
     });
   const holes: Found[] = [];
   const backs: Found[] = [];
-  for (const [x, y, z] of standing) {
-    const eye: Triple = [x, y + eyes, z];
+  /** What an eye is met by, all round or only where it looks: `ahead` is that way, in degrees round. */
+  const lookFrom = (eye: Triple, ahead: number | null): void => {
     const open: Line[] = [];
+    const who = ahead === null ? '' : ' by the camera behind them';
     /* How far each line went, a row after a row: 0 where it met nothing. */
     const fars = rows.map(({ count }) => new Float32Array(count));
     const behind = new Map<string, { count: number; at: Triple; part: string }>();
     for (const [row, { pitch, count }] of rows.entries()) {
+      if (ahead !== null && pitch < -CAMERA.down) continue;
       const [flat, dy] = [Math.cos((pitch * Math.PI) / 180), Math.sin((pitch * Math.PI) / 180)];
       for (let i = 0; i < count; i++) {
         const turn = ((i + 0.5) / count) * Math.PI * 2;
+        if (
+          ahead !== null &&
+          Math.abs((((turn * 180) / Math.PI - ahead + 540) % 360) - 180) > CAMERA.wide
+        )
+          continue;
         const [dx, dz] = [Math.sin(turn) * flat, Math.cos(turn) * flat];
         rays += 1;
         const met = sight.look(eye[0], eye[1], eye[2], dx, dy, dz, 1e5);
@@ -311,7 +329,7 @@ export function checkLevel(
         from: round(eye),
         part,
         size: count * step * step,
-        says: `the back of "${part}" is what is seen, so there is a hole in it from this side`,
+        says: `the back of "${part}" is what is seen${who}, so there is a hole in it from this side`,
       });
     for (const one of clusters(open, step * 1.8)) {
       /* The opening is where the lines beside it still meet something: its rim, the posts of a door, and not where the sight goes on to. */
@@ -346,12 +364,21 @@ export function checkLevel(
         ]),
         from: round(eye),
         size: one.count * step * step,
-        says: `nothing is there ${Math.round(one.round)}° round and ${Math.abs(Math.round(one.pitch))}° ${one.pitch < 0 ? 'down' : 'up'}: the sky comes through`,
+        says: `nothing is there ${Math.round(one.round)}° round and ${Math.abs(Math.round(one.pitch))}° ${one.pitch < 0 ? 'down' : 'up'}${ahead === null ? '' : ', seen by the camera behind them'}: the sky comes through`,
       });
+    }
+  };
+  for (const [x, y, z] of standing) {
+    const head: Triple = [x, y + eyes, z];
+    lookFrom(head, null);
+    if (camera === undefined) continue;
+    for (let way = 0; way < 8; way++) {
+      const eye = behind(solid, head, (way * Math.PI) / 4, camera);
+      if (eye !== null) lookFrom(eye, way * 45);
     }
   }
   found.push(...gathered(holes, 2.5), ...gathered(backs, 3));
-  if (solids !== undefined) found.push(...differs(sight, new Sight(solids), standing, isLeft));
+  if (solids !== undefined) found.push(...differs(sight, solid, standing, isLeft));
   const isSmall = level.indices.length / 3 <= MOST_PIECED;
   if (isSmall) found.push(...loose(sight, isLeft));
   if (isSmall) found.push(...gathered(edges(sight, standing, eyes, isLeft), 2.5));
@@ -376,6 +403,18 @@ export function checkLevel(
     places: standing.length,
     rays,
   };
+}
+
+/** A camera behind somebody: how far over their head it is for each metre behind it, how much it takes in to either side and downward in degrees, and how near it comes to what is solid, in metres. */
+const CAMERA = { over: 0.2, wide: 38, down: 45, off: 0.2 };
+
+/** Where the camera is of somebody who looks a way: so far behind their head, or as far as nothing solid is. Nothing where that is in their neck. */
+function behind(solid: Sight, head: Triple, turn: number, far: number): Triple | null {
+  const long = Math.hypot(1, CAMERA.over);
+  const way: Triple = [-Math.sin(turn) / long, CAMERA.over / long, -Math.cos(turn) / long];
+  const met = solid.look(...head, ...way, far + CAMERA.off);
+  const goes = met === null ? far : met.far - CAMERA.off;
+  return goes < 0.3 ? null : (head.map((x, c) => x + way[c]! * goes) as unknown as Triple);
 }
 
 const isTwoSided = (sight: Sight, { triangle }: Met): boolean =>

@@ -104,6 +104,7 @@ export function recordingGl(
     MAX_VERTEX_UNIFORM_VECTORS: 0x8dfb,
     MAX_FRAGMENT_UNIFORM_VECTORS: 0x8dfd,
     DEPTH_CLEAR_VALUE: 0x0b73,
+    COLOR_WRITEMASK: 0x0c23,
     /*
      * Enums a test needs to compare against, rather than merely to pass through.
      *
@@ -198,6 +199,7 @@ export function recordingGl(
       if (pname === constants.MAX_FRAGMENT_UNIFORM_VECTORS) return reportedVectors;
       if (pname === constants.MAX_VERTEX_UNIFORM_VECTORS) return 1024;
       if (pname === constants.DEPTH_CLEAR_VALUE) return depthClear;
+      if (pname === constants.COLOR_WRITEMASK) return [true, true, true, true];
       /* Generous by default: every remaining limit is a ceiling something is checked against,
          and a small answer is read as a device that cannot do the thing. */
       return 4096;

@@ -19,7 +19,7 @@ import type {
   DrftTextureSource,
   MeshData,
 } from '@driftengine/drft';
-import { DrftError, fineEnough, packFiner } from '@driftengine/drft';
+import { DrftError, fineEnough, packFiner, packSmallest } from '@driftengine/drft';
 import type { ChunkPacker, Precision } from '@driftengine/drft';
 import type { AssetReference } from '../assetPath.ts';
 import type { UpAxis } from '../orient.ts';
@@ -65,6 +65,13 @@ export interface BakeModelOptions {
   readonly quantise?: boolean;
   /** `--pack`: triangles in the order a device draws with least work, and the chunks packed. */
   readonly pack?: boolean;
+  /**
+   * Every vertex at the number the source has it at, and every triangle where it was: nothing is made one and nothing is put in order. For whoever has something beside the model that names
+   * them by number. The file is larger for it, and drawn with more work.
+   */
+  readonly keepOrder?: boolean;
+  /** `--smallest`: packed once more by what repeats in it. Refused by a reader before 1.32, which is engine 4.35.0. */
+  readonly isSmallest?: boolean;
   /** How exact the packed geometry is; `fineEnough` of the model's size where left out. */
   readonly precision?: Partial<Precision>;
   /** `false` leaves out how far shapes turn normals, which a loader works out from where they go. */
@@ -102,10 +109,11 @@ export interface BakeModelHooks {
   readonly colliders?: (meshes: readonly MeshData[]) => Promise<Float32Array[] | undefined>;
 }
 
-/** What a writer is told to pack `meshes`: as exact as `asked`, and as nobody sees where nothing was. */
+/** What a writer is told to pack `meshes`: as exact as `asked`, and as nobody sees where nothing was. `isSmallest` for `packSmallest`. */
 export function packing(
   meshes: readonly MeshData[],
   asked: Partial<Precision> = {},
+  isSmallest = false,
 ): { readonly precision: Precision; readonly pack: ChunkPacker } {
   const least = [Infinity, Infinity, Infinity];
   const most = [-Infinity, -Infinity, -Infinity];
@@ -117,7 +125,7 @@ export function packing(
     }
   const size = Math.max(...most.map((far, c) => far - (least[c] as number)));
   const precision = { ...fineEnough(size > 0 && Number.isFinite(size) ? size : 1), ...asked };
-  return { precision, pack: packFiner(precision) };
+  return { precision, pack: isSmallest ? packSmallest(precision) : packFiner(precision) };
 }
 
 /** Bake what a reader found into the source `writeDrft` takes. */
@@ -161,7 +169,9 @@ export async function bakeModel(
    */
   const before = raw.reduce((sum, mesh) => sum + mesh.positions.length / 3, 0);
   const welded = raw.map((mesh, at) =>
-    dropDefaultAttributes(withTangentsIfMapped(weldMesh(mesh), materials?.[at])),
+    dropDefaultAttributes(
+      withTangentsIfMapped(options.keepOrder === true ? mesh : weldMesh(mesh), materials?.[at]),
+    ),
   );
   /*
    * **Copies an export merged into one mesh, found again.** A scene that shipped ten thousand
@@ -265,15 +275,27 @@ export async function bakeModel(
   const simple = simplified(placed, options.simplify, materials, log);
   /* A blended mesh's triangles stay as they are: drawn over itself, its order is the picture. */
   const written =
-    options.pack === true
+    options.pack === true && options.keepOrder !== true
       ? simple.map((mesh, at) => (materials?.[at]?.blend === true ? mesh : orderMesh(mesh)))
       : simple;
+  /* Said, because whoever keeps something beside a model by the numbers of its vertices finds out no other way. */
+  const moved = written.flatMap((mesh, at) =>
+    isSameOrder(raw[at], welded[at], simple[at], mesh)
+      ? []
+      : [materials?.[at]?.name || `mesh ${at}`],
+  );
+  if (moved.length > 0)
+    log(
+      `  vertices have other numbers than in the source in ${moved.length} of ${written.length} ${written.length === 1 ? 'mesh' : 'meshes'} (${moved.slice(0, 12).join(', ')}${moved.length > 12 ? ', …' : ''}): --keep-order leaves them as they are`,
+    );
   const field = sceneFieldOf(placed, options.sdf, instances, reached.materials, log);
 
   return {
     meshes: written,
     quantise: options.quantise !== false,
-    ...(options.pack === true ? packing(written, options.precision) : {}),
+    ...(options.pack === true
+      ? packing(written, options.precision, options.isSmallest === true)
+      : {}),
     ...(options.morphNormals === undefined ? {} : { morphNormals: options.morphNormals }),
     ...(field === null
       ? carried?.fields === undefined
@@ -308,4 +330,21 @@ export async function bakeModel(
     ...(embedded.length === 0 ? {} : { textures: embedded }),
     ...carriedChunks(carried),
   };
+}
+
+/** Whether a mesh has as many vertices as its source, each at the number it had there. */
+function isSameOrder(
+  raw: MeshData | undefined,
+  welded: MeshData | undefined,
+  simple: MeshData | undefined,
+  written: MeshData,
+): boolean {
+  if (raw?.positions.length !== welded?.positions.length) return false;
+  if (simple?.positions.length !== welded?.positions.length) return false;
+  if (simple === written || simple === undefined) return true;
+  return (
+    simple.positions.length === written.positions.length &&
+    simple.positions.every((x, i) => x === written.positions[i]) &&
+    simple.indices.every((v, i) => v === written.indices[i])
+  );
 }

@@ -256,3 +256,19 @@ test('A HAND ON A TABLE HAS FIVE FINGERS, and no joint that stands for all of th
     }
   }
 }, 90_000);
+
+test('A BLOW THAT IS OFF IS TOLD BY WHAT AND WHEN, and one that missed as it was recorded as that', () => {
+  const fitted = { off: [], inside: [], legs: [], after: 0, landed: [0.01, 0.09, Number.NaN] };
+  const lands = [
+    { by: 0, joint: 'rightHand', at: 0.5 },
+    { by: 1, joint: 'leftFoot', at: 1.25 },
+    { by: 0, joint: 'hips', at: 2 },
+  ] as const;
+  const joints = [{}, {}] as never;
+  expect(pairFaults('throw', { lands, one: {}, two: {} } as never, fitted, joints)).toEqual([
+    'throw: the "leftFoot" of the second at 1.25 s is 90 mm from where it landed',
+    'throw: the "hips" of the first at 2.00 s lands on nobody as it was recorded, and is left as it is',
+  ]);
+  const lets = { lands, one: { except: ['hips'] }, two: { except: ['leftFoot'] } } as never;
+  expect(pairFaults('throw', lets, fitted, joints)).toEqual([]);
+});

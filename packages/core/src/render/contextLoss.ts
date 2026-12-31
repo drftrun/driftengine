@@ -1,3 +1,7 @@
+import { forgetDepthCompare } from './depthCompare.ts';
+import { forgetViewport } from './glViewport.ts';
+import { forgetHeld } from './heldMemory.ts';
+
 /**
  * Notice a lost drawing context, notice it coming back, and ask the browser for it.
  *
@@ -15,10 +19,12 @@
  * missing altogether: the promise `preventDefault` makes was made 29 s into a session on
  * an Adreno 619, and nothing in either repository had ever been listening to keep it.
  *
- * Restoring is *not* the same as redrawing. Every resource the renderer holds is created
- * in its constructor and `readonly` thereafter — the same reason a quality change is
- * construction-time — so a listener that wants pixels again has to take the page through
- * a reload. This function only makes the moment observable.
+ * Restoring is *not* the same as redrawing. **What comes back is an empty context**: not one
+ * texture, program or buffer that was on it is there, and the objects a renderer holds for them
+ * belong to nothing. Until 4.35.0 the renderer took the event for its own recovery and drew on
+ * with them, one flat colour for good and a console full of refusals. It stays lost now, and
+ * whoever wants pixels again builds a new renderer on the same canvas, which `keepRenderer`
+ * does. This function only makes the moment observable.
  */
 /**
  * Returns a detach function, which a renderer that can be torn down has to call.
@@ -47,4 +53,41 @@ export function attachContextLoss(
     canvas.removeEventListener('webglcontextlost', lost);
     canvas.removeEventListener('webglcontextrestored', restored);
   };
+}
+
+/** What is deleted by name, each with the question whether a thing is one of this context's. */
+const THINGS = [
+  'Buffer',
+  'Framebuffer',
+  'Program',
+  'Query',
+  'Renderbuffer',
+  'Sampler',
+  'Shader',
+  'Texture',
+  'TransformFeedback',
+  'VertexArray',
+] as const;
+const ASKS = new WeakSet<WebGL2RenderingContext>();
+
+/**
+ * Everything that is remembered of a context beside the renderer, once the context has gone: a new renderer on the same canvas is given the same object, with nothing of what was set on it.
+ *
+ * **And from then on what is deleted is asked first whether it is there.** Whoever builds a picture again lets the old one go, mesh by mesh, and each of those would be told that it belongs to
+ * no context: a console full of refusals about things that are in order. The question waits for the card, so nothing is asked on a context that was never lost.
+ */
+export function forgetContext(gl: WebGL2RenderingContext): void {
+  forgetViewport(gl);
+  forgetDepthCompare(gl);
+  forgetHeld(gl);
+  if (ASKS.has(gl)) return;
+  ASKS.add(gl);
+  const calls = gl as unknown as Record<string, ((thing: unknown) => unknown) | undefined>;
+  for (const name of THINGS) {
+    const [gone, is] = [calls[`delete${name}`], calls[`is${name}`]];
+    if (gone === undefined || is === undefined) continue;
+    calls[`delete${name}`] = (thing) => {
+      if (thing !== null && is.call(gl, thing) === true) gone.call(gl, thing);
+    };
+  }
 }

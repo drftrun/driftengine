@@ -73,8 +73,11 @@ const WIDE = 0.05;
 /** How far a body stoops for a foot it cannot reach, and how much of its length a leg gives for that. */
 const STOOPS = 0.2;
 const STRAIGHT = 0.985;
-/** And over how much of it a leg comes to being straight, of somebody who walks. */
-const EASES = 0.04;
+/**
+ * And over how much of it a leg comes to being straight, of somebody who walks. Behind whoever climbs it is told a place it does not reach, picture after picture, and is then taken up a whole step: over half as much of its length
+ * it was out straight by then, and its knee leapt by a hand's breadth.
+ */
+const EASES = 0.08;
 /** How soon each comes and goes: so many times a second. How fast the ground rises is told by the steps that go by, so whoever is faster knows it sooner, `paces` for each metre a second. */
 const RATE = {
   down: 16,
@@ -91,6 +94,7 @@ const RATE = {
   paces: 2,
   keeps: 1,
   steep: 5,
+  eases: 6,
 };
 /**
  * Where the ground is asked for the line that hips go along, ahead of the body, for legs of 0.8 metres; how much each place counts; and how much of each is how steep it is. They count least at both ends, so that the edge of a step comes in by and by: of five that counted alike two went up a step at once on treads of
@@ -199,7 +203,7 @@ export class UnevenGround {
   /** The body was put somewhere else, or was not seen for a while: it stands on what is there at once. */
   settle(): void {
     this.known = false;
-    this.climbs = this.steep = 0;
+    this.climbs = this.steep = this.eases = 0;
     this.sinking[0] = 0;
     for (const one of this.swings) one.forget();
   }
@@ -256,7 +260,8 @@ export class UnevenGround {
           )
         : 0;
     this.level = level;
-    this.eases = EASES * (1 - still);
+    /* That comes as they set out and not in one picture. */
+    this.eases = toward(this.eases, EASES * (1 - still), RATE.eases, dtSec);
     const left = soles[0];
     const right = soles[1];
     this.find(left, this.swings[0], dtSec, now.on, still);

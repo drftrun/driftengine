@@ -14,7 +14,7 @@ import {
   startLoop,
   whenSettled,
 } from '@driftengine/core';
-import type { KeyValueStore, SplashOptions } from '@driftengine/core';
+import type { CreateRendererOptions, KeyValueStore, SplashOptions } from '@driftengine/core';
 import type { ScreenAsked, GameCode } from './code/contract.ts';
 import { hostFor } from './code/hosts.ts';
 import { sayError } from './code/trace.ts';
@@ -201,14 +201,19 @@ const SETTLES = 6000;
 /** A game on a page, from loading to its end: the canvas, the sound, the buttons and what is written over it. */
 export class GamePlayer {
   play: Play | null = null;
-  readonly view: GameView;
+  /** What draws it. **Another one once the graphics card was lost and is back**, so ask for it each time and keep none. */
+  view: GameView;
   readonly controls: Controls;
   readonly sound: Sound;
   private readonly foley: Foley;
   readonly overlay: HudOverlay;
   private readonly ownsView: boolean;
   /** Draws fewer pixels where this machine cannot keep up. Not over a view somebody lent, whose size is theirs. */
-  private readonly density: DensityGovernor | null;
+  private density: DensityGovernor | null = null;
+  /** The card was taken away: nothing is drawn, and a game played alone waits. And when that was, in the page's milliseconds. */
+  private isAway = false;
+  private readonly lostAt: number[] = [];
+  private shaders: GamePlayerOptions['shaders'];
   /** How finely the game is drawn: the player's choice, the grade in force, and the governor that moves it under auto. */
   private detailChoice: Detail = 'auto';
   private grade: Grade = 'high';
@@ -256,13 +261,7 @@ export class GamePlayer {
     this.measuring = options.measure === true ? new FrameMeasure() : null;
     this.view = view;
     this.ownsView = options.view === undefined;
-    const { renderer } = view;
-    this.density = this.ownsView
-      ? new DensityGovernor({
-          ceiling: renderer.resolutionScale,
-          apply: (scale) => renderer.applyResolutionScale(scale),
-        })
-      : null;
+    if (this.ownsView) this.watchCard();
     this.sceneId = options.scene ?? options.project.game.start;
     view.replay.expect(replayIn(options.project));
     this.online = onlineOf(options.project.game);
@@ -338,29 +337,12 @@ export class GamePlayer {
     const chosen = detailFrom(options.store?.read(DETAIL) ?? null);
     const grade = chosen === 'auto' ? gradeFor(options.project) : chosen;
     if (view === undefined) {
-      const { renderer } = await createRenderer(
-        options.canvas,
-        (backend) => ({
-          ...onBackend(
-            qualityFor(grade, contentsOf(options.project), options.project.game.settings),
-            backend,
-          ),
-          ...(options.measure === true ? { gpuTiming: true } : {}),
-        }),
+      view = await viewFor(
+        options,
+        grade,
         { splash: markFor(globalThis.location?.hostname ?? '') },
+        covered,
       );
-      covered();
-      renderer.resize();
-      view = new GameView(renderer, options.assets, {
-        report,
-        bounced: bounces(grade, options.project.game.settings),
-        detail: grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0,
-        clouds: cloudsFor(grade, options.project.game.settings),
-        drops: dropsFor(grade),
-        mirrors: mirrorsFor(grade, options.project.game.settings),
-        people: finenessFor(grade),
-        siblings: (path) => siblingsOf(options.project, path),
-      });
     }
     const models = [...modelsIn(options.project)];
     /* The renderer, the shaders, each model, the project's own, its scripts, and frames that come as fast as they will. */
@@ -376,6 +358,7 @@ export class GamePlayer {
     view.shading.use(shaders);
     steps.done();
     const player = new GamePlayer(options, view);
+    player.shaders = shaders;
     if (player.ownsView) player.startDetail(chosen, grade);
     player.startCode();
     view.models.expect(options.project);
@@ -390,7 +373,8 @@ export class GamePlayer {
     player.stopLoop = startLoop({
       simulate: () => player.advance(),
       render: (alpha, dt) => player.render(alpha, dt),
-      shouldSimulate: () => (player.running && !player.held) || player.table !== null,
+      shouldSimulate: () =>
+        (player.running && !player.held && !player.isAway) || player.table !== null,
       timeScale: () => player.pace,
     });
     /* Drawn under whatever covers the load until it moves: what is seen first is compiled first, and that is seconds on a phone. */
@@ -399,6 +383,70 @@ export class GamePlayer {
     if (options.immediate === true) player.begin();
     else player.showFirst();
     return player;
+  }
+
+  /** What goes by the renderer there is: how many pixels it draws, and what is done when its card is taken away. */
+  private watchCard(): void {
+    const { renderer } = this.view;
+    this.density = new DensityGovernor({
+      ceiling: renderer.resolutionScale,
+      apply: (scale) => renderer.applyResolutionScale(scale),
+    });
+    renderer.onContextLost(() => {
+      if (this.view.renderer !== renderer || this.stopLoop === null) return;
+      this.isAway = true;
+      this.log(
+        'warning',
+        'The graphics card was taken away. The picture is built again once it is back.',
+      );
+    });
+    renderer.onContextRestored(() => {
+      if (this.view.renderer === renderer && this.stopLoop !== null) void this.renew();
+    });
+  }
+
+  /** The picture built again on a card that is back: the game itself went nowhere, so it goes on where it was. */
+  private async renew(): Promise<void> {
+    const now = performance.now();
+    this.lostAt.push(now);
+    while (now - (this.lostAt[0] as number) > LOST_WITHIN) this.lostAt.shift();
+    const { view: old, options, project } = this;
+    this.hands?.dispose();
+    this.hands = null;
+    if (this.page !== null) {
+      const { canvas, assets } = options;
+      old.useCode(null, { canvas, page: this.page, assets, editing: false }, () => undefined);
+    }
+    old.dispose();
+    try {
+      if (this.lostAt.length > LOST_MOST)
+        throw new Error(`the graphics card was lost ${this.lostAt.length} times within a minute`);
+      const view = await viewFor(options, this.grade, { splash: false });
+      if (this.stopLoop === null) {
+        view.dispose();
+        return;
+      }
+      if (this.shaders !== undefined) view.shading.use(this.shaders);
+      this.view = view;
+      this.watchCard();
+      this.giveCode();
+      view.models.expect(project);
+      await Promise.all([
+        ...[...modelsIn(project)].map((path) => view.prepare([path])),
+        view.prepareProject(project),
+      ]);
+      /* Gone again in the meantime: whoever brings it back begins anew, and this one is not drawn with. */
+      if (this.view !== view || view.renderer.contextLost) return;
+      view.lens.cut();
+      view.replay.expect(replayIn(project));
+      this.useInterface();
+      this.isAway = false;
+    } catch (error) {
+      this.log('error', `The picture does not come back: ${this.explain(error)}`);
+      this.overlay.showTrouble(
+        'This device took the picture away and does not give it back. Open the page again to go on.',
+      );
+    }
   }
 
   private async linkScripts(): Promise<void> {
@@ -426,13 +474,20 @@ export class GamePlayer {
   private page: HTMLElement | null = null;
 
   private startCode(): void {
-    const { code, canvas, assets } = this.options;
+    const { code, canvas } = this.options;
     if (code === undefined || code === null) return;
     const page = document.createElement('div');
     page.className = 'game-page';
     page.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
     canvas.after(page);
     this.page = page;
+    this.giveCode();
+  }
+  /** What the game's own code draws, handed to the view there is. */
+  private giveCode(): void {
+    const { code, canvas, assets } = this.options;
+    const { page } = this;
+    if (code === undefined || code === null || page === null) return;
     this.view.useCode(code, { canvas, page, assets, editing: false }, (part, error) =>
       this.log('error', `${part} ${this.explain(error)}`),
     );
@@ -1265,7 +1320,7 @@ export class GamePlayer {
 
   private render(alpha: number, dt: number): void {
     const { play, view } = this;
-    if (play === null) return;
+    if (play === null || this.isAway) return;
     /* Only what is played is judged: a first screen waits for what is still being made ready behind it. */
     const timed = this.levels !== null || this.measuring !== null;
     /* Polled once for all three: a sample read is a sample gone. */
@@ -1378,6 +1433,41 @@ export class GamePlayer {
     for (const address of this.addresses.values()) if (address !== '') URL.revokeObjectURL(address);
     if (this.ownsView) this.view.dispose();
   }
+}
+
+/** So often in so many milliseconds a card may be lost before it is taken to be no accident. */
+const LOST_MOST = 3;
+const LOST_WITHIN = 60_000;
+
+/** A renderer on the game's canvas and the view over it, drawn as finely as `grade` says. */
+async function viewFor(
+  options: GamePlayerOptions,
+  grade: Grade,
+  creating: CreateRendererOptions,
+  covered: () => void = () => undefined,
+): Promise<GameView> {
+  const { project, canvas, assets } = options;
+  const { settings } = project.game;
+  const { renderer } = await createRenderer(
+    canvas,
+    (backend) => ({
+      ...onBackend(qualityFor(grade, contentsOf(project), settings), backend),
+      ...(options.measure === true ? { gpuTiming: true } : {}),
+    }),
+    creating,
+  );
+  covered();
+  renderer.resize();
+  return new GameView(renderer, assets, {
+    report: (text) => options.log?.({ level: 'warning', text, thing: null }),
+    bounced: bounces(grade, settings),
+    detail: grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0,
+    clouds: cloudsFor(grade, settings),
+    drops: dropsFor(grade),
+    mirrors: mirrorsFor(grade, settings),
+    people: finenessFor(grade),
+    siblings: (path) => siblingsOf(project, path),
+  });
 }
 
 /**

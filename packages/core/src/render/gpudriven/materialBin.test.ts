@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import {
   BIN_DISPATCH_WORDS,
   BIN_GROUP_SIZE,
+  BIN_ROW_GROUPS,
   binDispatchArgs,
   binOffsets,
   binsPresent,
@@ -122,6 +123,24 @@ test('a bin larger than one group asks for as many as it needs', () => {
   const args = new Uint32Array(2 * BIN_DISPATCH_WORDS);
   binDispatchArgs(counts, args);
   expect(args[0]).toBe(3);
+});
+
+test('A SCREEN LARGER THAN ONE ROW OF GROUPS GOES ON IN THE NEXT, and every pixel of it is somebody’s', () => {
+  /*
+   * A device takes 65,535 groups in one direction and refuses the whole command buffer for one more: at 3840 by 2160 there
+   * are 129,600, and a scene at that size was not drawn at all.
+   */
+  for (const held of [3840 * 2160, 7680 * 4320, BIN_ROW_GROUPS * BIN_GROUP_SIZE, 1, 0]) {
+    const args = new Uint32Array(BIN_DISPATCH_WORDS);
+    binDispatchArgs(new Uint32Array([held]), args);
+    const [x, y, z] = args as unknown as [number, number, number];
+    expect(Math.max(x, y, z)).toBeLessThanOrEqual(65535);
+    expect(z).toBe(1);
+    /* The last invocation of the last row is at or past the last pixel, and rows are whole ones where there are several. */
+    expect(((y - 1) * BIN_ROW_GROUPS + x) * BIN_GROUP_SIZE).toBeGreaterThanOrEqual(held);
+    if (y > 1) expect(x).toBe(BIN_ROW_GROUPS);
+    if (held > 0) expect(x * (y - 1) * BIN_GROUP_SIZE).toBeLessThan(held);
+  }
 });
 
 test('THE NUMBER OF BINS PRESENT IS NOT THE NUMBER DECLARED', () => {

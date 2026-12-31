@@ -21,7 +21,7 @@ import {
  * job is to carry one and the format package must be readable by something that never
  * draws. Re-exported here so every consumer that took them from the renderer still can.
  */
-import { boundsOfPositions, createBounds } from '../math/bounds.ts';
+import { boundsOfPositions, copyBounds, createBounds } from '../math/bounds.ts';
 import type { Frustum } from '../math/frustum.ts';
 import { sectionsInView, sectionsOf, type MeshSections } from './meshSections.ts';
 import { jointPairs } from './shaders/jointPairs.ts';
@@ -824,7 +824,12 @@ export class Mesh {
    * starts from them — a cloth that blew sideways out of its original box would be culled while
    * still visible, which is the kind of bug that only shows up at the edge of the frame.
    */
-  update(gl: WebGL2RenderingContext, positions: Float32Array, normals?: Float32Array): void {
+  update(
+    gl: WebGL2RenderingContext,
+    positions: Float32Array,
+    normals?: Float32Array,
+    bounds?: Bounds,
+  ): void {
     if (this.deformable === null) {
       throw new Error(
         'this mesh was not created with { dynamic: true }, so its buffers are not set up to be ' +
@@ -839,7 +844,8 @@ export class Mesh {
           'the pipeline and every other attribute are sized against it.',
       );
     }
-    boundsOfPositions(positions, this.bounds);
+    if (bounds === undefined) boundsOfPositions(positions, this.bounds);
+    else copyBounds(bounds, this.bounds);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.deformable.positions);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, positions);
     if (normals !== undefined) {
