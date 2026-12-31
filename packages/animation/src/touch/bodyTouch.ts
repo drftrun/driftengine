@@ -1604,11 +1604,102 @@ export class BodyTouch<Name extends string = string> {
     vec3.normalize(out, out);
   }
 
-  /** A finger closed so far, from open at 0 to a fist at 1. */
-  private fold(finger: Finger, closed: number, pose: Pose): void {
+  /** How many fingers a limb was told to have. */
+  fingersOf(name: Name): number {
+    return this.named(name).fingers.length;
+  }
+
+  /**
+   * How far each finger of a hand is closed for it to lie on somebody, each by itself, into `out`: 1 is a fist, 0 is flat, and less
+   * than that is bent back from the hand a little, as a finger is that something hard is under. One that meets nobody hangs. The hand is where
+   * `pose` has it, and both skeletons as they are posed. `parts` are those of them it may lie on.
+   *
+   * **Judged a bone at a time**: where a palm lies a finger touches with its root whatever it does, and one that was closed until it touched stood off in the air.
+   */
+  fingersOn(name: Name, another: Another, pose: Pose, out: Float64Array, parts: Uint8Array): void {
+    const { skeleton } = this;
+    const limb = this.named(name);
+    const ground = this.under(another);
+    limb.fingers.forEach((finger, i) => {
+      const costs = (closed: number): number => {
+        this.fold(finger, closed, pose);
+        skeleton.applyPose(pose, limb.tip);
+        /* As many as there are bones of it that are off them or in them, and in them is worse. */
+        return (
+          this.lies(finger.points, ground, parts) +
+          (closed < HANGS ? 0.012 : 0.004) * Math.abs(closed - HANGS)
+        );
+      };
+      const step = (1 + BENT_BACK) / FOLDS;
+      let [best, least] = [HANGS, costs(HANGS)];
+      for (let k = 0; k <= FOLDS; k += 1) {
+        const is = costs(-BENT_BACK + step * k);
+        if (is < least) [best, least] = [-BENT_BACK + step * k, is];
+      }
+      for (const by of [step / 2, step / 4, step / 8])
+        for (const closed of [best - by, best + by]) {
+          if (closed < -BENT_BACK || closed > 1) continue;
+          const is = costs(closed);
+          if (is < least) [best, least] = [closed, is];
+        }
+      out[i] = best;
+    });
+    this.together(limb, out);
+    this.foldFingers(name, out, pose);
+  }
+
+  /** No finger by itself up or shut where the others are not: what is under one alone, the corner of a bag, had it stand up through that. A thumb goes its own way. */
+  private together(limb: Limb, closed: Float64Array): void {
+    const { fingers, points } = limb;
+    if (fingers.length < 4) return;
+    const along = fingers.map(({ joints: [first, next] }) => {
+      if (first === undefined || next === undefined) return 1;
+      vec3.subtract(C, boundAt(this.skeleton, next), boundAt(this.skeleton, first));
+      return vec3.dot(vec3.normalize(C, C), points);
+    });
+    const thumb = along.indexOf(Math.min(...along));
+    const others = fingers.map((_, i) => i).filter((i) => i !== thumb);
+    const sorted = others.map((i) => closed[i] as number).sort((a, b) => a - b);
+    const middle =
+      ((sorted[(sorted.length - 1) >> 1] as number) + (sorted[sorted.length >> 1] as number)) / 2;
+    for (const i of others)
+      closed[i] = Math.max(middle - ALONE, Math.min(middle + ALONE, closed[i] as number));
+  }
+
+  /** How far the bones of a finger are from lying on somebody, all of them together and in metres: each by its nearest place, and three times that where it is in them. */
+  private lies(points: Points, ground: Ground, all: Uint8Array): number {
+    const parts = this.nearHand(points, ground, all);
+    let sum = 0;
+    let least = OFF_THEM;
+    for (let i = 0; i < points.count; i += 1) {
+      this.put(points, i, PLACE);
+      if (ask(ground, parts, PLACE, ASKED)) least = Math.min(least, ASKED[FAR] as number);
+      if (i + 1 < points.count && points.joints[i + 1] === points.joints[i]) continue;
+      sum += least < -LIES ? 3 * (-LIES - least) : Math.max(0, least);
+      least = OFF_THEM;
+    }
+    return sum;
+  }
+
+  /** The fingers of a hand closed so far, as `fingersOn` says it. */
+  foldFingers(name: Name, closed: ArrayLike<number>, pose: Pose): void {
+    const limb = this.named(name);
+    limb.fingers.forEach((finger, i) => this.fold(finger, closed[i] ?? 0, pose));
+    this.skeleton.applyPose(pose);
+    this.sideBySide(limb, pose);
+  }
+
+  /** The joints of all fingers of a limb. */
+  fingerJoints(name: Name): readonly number[] {
+    return this.named(name).fingers.flatMap(({ joints }) => joints);
+  }
+
+  /** A finger closed so far, from open at 0 to a fist at 1, and less than 0 where its first joint is bent back. */
+  private fold(finger: Finger, told: number, pose: Pose): void {
     const { limits } = this;
     for (let k = 0; k < finger.joints.length; k += 1) {
       const joint = finger.joints[k] as number;
+      const closed = k === 0 ? told : Math.max(0, told);
       if (limits === undefined || !limits.has(joint)) {
         quat.setAxisAngle(BY, finger.lines[k] as vec3, closed * CLOSES);
         quat.multiply(BY, finger.rests[k] as quat, BY);
@@ -1629,6 +1720,12 @@ export class BodyTouch<Name extends string = string> {
     for (const finger of limb.fingers) this.fold(finger, EASY, pose);
     /* All of them: the pose may be one that is tried and not the one that is shown. */
     skeleton.applyPose(pose);
+    this.sideBySide(limb, pose);
+  }
+
+  /** The fingers of a hand together as they are folded, where they were built spread. The skeleton is as the pose is. */
+  private sideBySide(limb: Limb, pose: Pose): void {
+    const { skeleton } = this;
     const turn = turnIn(skeleton, limb.tip, NOW);
     vec3.transformQuat(LOOKS, limb.looks, turn);
     vec3.transformQuat(GO, limb.points, turn);
@@ -1851,6 +1948,12 @@ const TOO_DEEP = 0.04;
 const HAND = 0.25;
 /** How wrong two that are crossed are where they cannot be: see `crossed`. */
 const NO_WAY = 30;
+/** How far a finger is bent back at the most by what is under it, of all it closes; how far one is closed that meets nobody; and in so many steps it is looked for. */
+const [BENT_BACK, HANGS, FOLDS] = [0.3, 0.22, 10];
+/** So deep in them a bone of a finger lies on them, and farther off than this it is not told how far, in metres. */
+const [LIES, OFF_THEM] = [0.003, 0.05];
+/** How far a finger is open or shut beyond the middle of the others, of all it closes. */
+const ALONE = 0.22;
 /** How far closed the fingers of a hand are that has nothing in it. */
 const EASY = 0.18;
 /** And how much of the way they are brought together, of those that point as the hand does by this cosine. */

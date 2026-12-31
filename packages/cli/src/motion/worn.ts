@@ -12,7 +12,7 @@ import type { AnimationClip, DrftSkin, MeshData } from '@driftengine/drft';
 import type { Pose } from '@driftengine/animation';
 
 export interface WornFault {
-  readonly kind: 'skin through cloth' | 'cloth in the body' | 'stretched';
+  readonly kind: 'skin through cloth' | 'cloth through cloth' | 'cloth in the body' | 'stretched';
   /** The garment, and the joint that has most of that place. */
   readonly part: string;
   readonly joint: string;
@@ -32,6 +32,8 @@ export interface WornPart {
 /** Skin farther under its cloth than this as it was built is not under it but on the other side of them, in metres. */
 const UNDER = 0.045;
 const THROUGH = 0.0015;
+/** A thread shorter than this is held to be this long, in metres. */
+const SHORT = 0.007;
 const IN = 0.012;
 
 interface Tie {
@@ -136,7 +138,7 @@ function against(
 }
 
 /** A mesh as a skeleton has it now, corner by corner. */
-function posedInto(
+export function posedInto(
   { positions, joints, weights, joints2, weights2 }: MeshData,
   palette: ArrayLike<number>,
   out: Float32Array,
@@ -182,7 +184,7 @@ export function wornThrough(
   const pose = createPose(skin.joints.length);
   const flesh = body.map(({ mesh }) => ({ mesh, now: new Float32Array(mesh.positions.length) }));
   const pieces = garments.map(({ name, mesh }) => {
-    /* Every thread once, with how long it was made. What is shorter than a centimetre is a fold or a seam and says nothing. */
+    /* Every thread once, with how long it was made. One that is shorter than some millimetres is held to be so long: gathered under an arm it was half of one, and drawn out from there to a splinter that nobody was told of. */
     const once = new Set<string>();
     const threads: number[] = [];
     for (let i = 0; i < mesh.indices.length; i += 3)
@@ -192,9 +194,9 @@ export function wornThrough(
         const long = Math.hypot(
           ...[0, 1, 2].map((c) => mesh.positions[a * 3 + c]! - mesh.positions[b * 3 + c]!),
         );
-        if (once.has(key) || long < 0.012) continue;
+        if (once.has(key) || long < 1e-5) continue;
         once.add(key);
-        threads.push(a, b, long);
+        threads.push(a, b, Math.max(SHORT, long));
       }
     return {
       name,
@@ -205,6 +207,13 @@ export function wornThrough(
       over: flesh.map(({ mesh: own }) => tied(mesh, own, false)),
     };
   });
+  /* What is worn under something else, by the corners of it that lie under that as they were built: a shirt under a coat, trousers under a jumper. */
+  const layers = pieces.flatMap((inner) =>
+    pieces
+      .filter((outer) => outer !== inner)
+      .map((outer) => ({ inner, outer, tie: tied(inner.mesh, outer.mesh, true) }))
+      .filter(({ tie }) => tie.corner.length > 0),
+  );
   const worst = new Map<string, WornFault>();
   const tell = (
     kind: WornFault['kind'],
@@ -214,9 +223,10 @@ export function wornThrough(
     much: number,
     clip: string,
     seconds: number,
+    under = 'skin',
   ): void => {
     const joint = jointOn(skin, of, corner);
-    const key = `${kind} ${part} ${joint}`;
+    const key = `${kind} ${under} ${part} ${joint}`;
     if ((worst.get(key)?.much ?? 0) >= much) return;
     const at = [0, 1, 2].map((c) => of.positions[corner * 3 + c]!) as unknown as V;
     const how =
@@ -231,29 +241,43 @@ export function wornThrough(
       clip,
       seconds,
       at,
-      says: `${clip} at ${seconds.toFixed(2)} s: ${kind === 'stretched' ? `${part} is stretched to ${how}` : kind === 'skin through cloth' ? `skin is ${how} through ${part}` : `${part} is ${how} in the body`}, at the ${joint}`,
+      says: `${clip} at ${seconds.toFixed(2)} s: ${kind === 'stretched' ? `${part} is stretched to ${how}` : kind === 'skin through cloth' || kind === 'cloth through cloth' ? `${under} is ${how} through ${part}` : `${part} is ${how} in the body`}, at the ${joint}`,
     });
+  };
+  interface Layer {
+    readonly name?: string;
+    readonly mesh: MeshData;
+    readonly now: Float32Array;
+  }
+  /** What lies under a garment and is on the other side of it now: skin, or something else that is worn, which has a name. */
+  const through = (
+    own: Layer,
+    { name = '', mesh, now }: Layer,
+    { corner, triangle, built }: Tie,
+    clip: string,
+    seconds: number,
+  ): void => {
+    const kind = own.name === undefined ? 'skin through cloth' : 'cloth through cloth';
+    for (let i = 0; i < corner.length; i += 1) {
+      const o = corner[i]! * 3;
+      const { far, u, v } = against(
+        [own.now[o]!, own.now[o + 1]!, own.now[o + 2]!],
+        now,
+        mesh.indices,
+        triangle[i]!,
+      );
+      /* It slid off that triangle: what it is against now is another's to say. */
+      if (u < -0.6 || v < -0.6 || u + v > 1.6 || far > 0.05) continue;
+      if (far > THROUGH && far > built[i]! + THROUGH)
+        tell(kind, name, own.mesh, corner[i]!, far * 1000, clip, seconds, own.name);
+    }
   };
   const look = (clip: string, seconds: number): void => {
     skeleton.applyPose(pose);
     for (const one of [...flesh, ...pieces]) posedInto(one.mesh, skeleton.palette, one.now);
+    for (const { inner, outer, tie } of layers) through(inner, outer, tie, clip, seconds);
     for (const { name, mesh, now, threads, under, over } of pieces) {
-      under.forEach(({ corner, triangle, built }, f) => {
-        const own = flesh[f]!;
-        for (let i = 0; i < corner.length; i += 1) {
-          const o = corner[i]! * 3;
-          const { far, u, v } = against(
-            [own.now[o]!, own.now[o + 1]!, own.now[o + 2]!],
-            now,
-            mesh.indices,
-            triangle[i]!,
-          );
-          /* It slid off that triangle: what it is against now is another's to say. */
-          if (u < -0.6 || v < -0.6 || u + v > 1.6 || far > 0.05) continue;
-          if (far > THROUGH && far > built[i]! + THROUGH)
-            tell('skin through cloth', name, own.mesh, corner[i]!, far * 1000, clip, seconds);
-        }
-      });
+      under.forEach((tie, f) => through(flesh[f]!, { name, mesh, now }, tie, clip, seconds));
       over.forEach(({ corner, triangle, built }, f) => {
         const own = flesh[f]!;
         for (let i = 0; i < corner.length; i += 1) {
@@ -292,6 +316,11 @@ export function wornThrough(
       look(clip.name, seconds);
     }
   }
-  const order = { 'skin through cloth': 0, 'cloth in the body': 1, stretched: 2 } as const;
+  const order = {
+    'skin through cloth': 0,
+    'cloth through cloth': 1,
+    'cloth in the body': 2,
+    stretched: 3,
+  } as const;
   return [...worst.values()].sort((a, b) => order[a.kind] - order[b.kind] || b.much - a.much);
 }

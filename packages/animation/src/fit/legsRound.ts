@@ -25,6 +25,7 @@ import type { OnGround } from '../take/footfalls.ts';
 import type { Frames } from '../take/frames.ts';
 import type { PairLegs } from './pairLegs.ts';
 import type { Holding } from './pairWays.ts';
+import { amongst, cheapest, momentsOf, timesOf } from './waysThrough.ts';
 
 interface Swung {
   readonly skeleton: Skeleton;
@@ -167,7 +168,7 @@ export function legsRound(
       return legs.deep(leg);
     });
     const n = joints.length * 4;
-    for (const [from, to] of times(deep, ease * 2)) {
+    for (const [from, to] of timesOf(deep, FLESH, ease * 2)) {
       const [a, b] = [Math.max(0, from - ease), Math.min(count - 1, to + ease)];
       const moments = momentsOf(a, b, Math.max(1, Math.round(rate / MOMENTS)));
       /* What each way round costs at each moment: how far they are in each other then, and how far past where a leg goes. */
@@ -190,7 +191,7 @@ export function legsRound(
           );
         });
       });
-      const path = cheapest(costs);
+      const path = cheapest(costs, GOES).map((i) => WAYS[i] as Way);
       if (path.every((way) => way === WAYS[0])) continue;
       const kept = side.frames.turns.slice(a * n, (b + 1) * n);
       let [was, is, wasMost, isMost] = [0, 0, 0, 0];
@@ -218,24 +219,6 @@ export function legsRound(
 const inEachOther = (legs: PairLegs): number =>
   legs.legs.reduce((sum, one) => sum + Math.max(0, legs.deep(one) - FLESH), 0);
 
-/** From when to when it is in the other one: two times that are nearer than `apart` are one. */
-function times(deep: readonly number[], apart: number): (readonly [number, number])[] {
-  const found: [number, number][] = [];
-  deep.forEach((much, f) => {
-    if (much <= FLESH) return;
-    const last = found.at(-1);
-    if (last !== undefined && f - last[1] <= apart) last[1] = f;
-    else found.push([f, f]);
-  });
-  return found;
-}
-
-/** The moments a leg is asked at: from the first picture to the last, some way apart. */
-function momentsOf(from: number, to: number, step: number): readonly number[] {
-  const count = Math.max(1, Math.ceil((to - from) / step));
-  return Array.from({ length: count + 1 }, (_, m) => Math.round(from + ((to - from) * m) / count));
-}
-
 /** Whether a foot neither stands nor lands on anybody for a while to either side of a picture. */
 const isOff = (down: ArrayLike<number>, lands: Uint8Array, f: number, wide: number): boolean => {
   for (
@@ -247,39 +230,9 @@ const isOff = (down: ArrayLike<number>, lands: Uint8Array, f: number, wide: numb
   return true;
 };
 
-/** Of all paths through the moments the one that costs least: a leg goes from one way round to the next at the price of how far that is. */
-function cheapest(costs: readonly Float64Array[]): readonly Way[] {
-  let sums = costs[0] as Float64Array;
-  const from: Uint16Array[] = [];
-  for (const cost of costs.slice(1)) {
-    const next = new Float64Array(WAYS.length).fill(Infinity);
-    const best = new Uint16Array(WAYS.length);
-    for (let i = 0; i < WAYS.length; i += 1) {
-      if (cost[i] === Infinity) continue;
-      for (let k = 0; k < WAYS.length; k += 1) {
-        const sum = (sums[k] as number) + (GOES[i * WAYS.length + k] as number);
-        if (sum < (next[i] as number)) [next[i], best[i]] = [sum, k];
-      }
-      next[i] = (next[i] as number) + (cost[i] as number);
-    }
-    from.push(best);
-    sums = next;
-  }
-  let at = 0;
-  for (let i = 1; i < sums.length; i += 1) if ((sums[i] as number) < (sums[at] as number)) at = i;
-  const path = [at];
-  for (let m = from.length - 1; m >= 0; m -= 1)
-    path.push((at = (from[m] as Uint16Array)[at] as number));
-  return path.reverse().map((i) => WAYS[i] as Way);
-}
-
 /** Where the path is at a picture: by and by from one moment to the next. */
 function along(path: readonly Way[], moments: readonly number[], f: number): Way {
-  let m = 0;
-  while (m < moments.length - 2 && f >= (moments[m + 1] as number)) m += 1;
-  const [from, to] = [moments[m] as number, moments[m + 1] ?? (moments[m] as number) + 1];
-  const u = Math.max(0, Math.min(1, (f - from) / (to - from)));
-  const t = u * u * (3 - 2 * u);
+  const [m, t] = amongst(moments, f);
   const [a, b] = [path[m] as Way, path[m + 1] ?? (path[m] as Way)];
   return {
     by: a.by + (b.by - a.by) * t,

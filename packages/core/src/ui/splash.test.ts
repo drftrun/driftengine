@@ -1,12 +1,15 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
-  SPLASH_HARD_CAP_MS,
-  SPLASH_MIN_MS,
-  SplashState,
+  endSplash,
   forcedSplash,
   holdSplash,
+  mountSplash,
+  saySplash,
+  SPLASH_HARD_CAP_MS,
+  SPLASH_MIN_MS,
   splashDecision,
   splashMinimum,
+  SplashState,
   splashWanted,
 } from './splash.ts';
 
@@ -151,4 +154,33 @@ test('A BADGE HELD BY THE GAME IS READY WHEN EVERY HOLD HAS SETTLED, UNDER THE L
 /* With no badge on the page — a test, a worker, `splash: false` — holding is nothing, and says so. */
 test('HOLDING WITH NO BADGE UP DOES NOTHING AND SAYS SO', () => {
   expect(holdSplash(Promise.resolve())).toBe(false);
+});
+
+test('A GAME THAT DRAWS ITS OWN LOADING SCREEN TAKES THE PLATE DOWN AT ONCE, and no badge comes up over it with the renderer', () => {
+  vi.useFakeTimers();
+  const said = new Map<string, string>();
+  const plate = {
+    hidden: false,
+    hasAttribute: (name: string) => said.has(name),
+    setAttribute: (name: string, value: string) => void said.set(name, value),
+    removeAttribute: (name: string) => void said.delete(name),
+    querySelector: () => null,
+  };
+  vi.stubGlobal('document', { querySelector: () => plate });
+  try {
+    endSplash();
+    /* It fades, as the badge does, and is gone. */
+    expect([plate.hidden, said.has('data-drift-splash-leaving')]).toEqual([false, true]);
+    vi.advanceTimersByTime(2000);
+    expect([plate.hidden, said.size]).toEqual([true, 0]);
+    expect(mountSplash({ search: '' })).toBeNull();
+    /* What it says after that is said to nobody, but for a game that will not start. */
+    expect(saySplash({ words: 'Loading' })).toBe(false);
+    expect(plate.hidden).toBe(true);
+    saySplash({ words: 'It could not start.', failed: true });
+    expect(plate.hidden).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

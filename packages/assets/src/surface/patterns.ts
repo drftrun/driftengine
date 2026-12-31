@@ -87,6 +87,24 @@ interface Recipe {
   readonly lit?: boolean;
 }
 
+/**
+ * How high the yarn of a plain knit stands at a place of one stitch, 0 to 1: two legs that lean to each other and meet where the next stitch is drawn through. `x` and `y` run from 0 to 1 over it, and each leg reaches a little into the
+ * stitch over it and under it.
+ */
+const stitch = (x: number, y: number): number => {
+  let most = 0;
+  for (const row of [-1, 0, 1])
+    for (const side of [-1, 1]) {
+      const t = (y - row + 0.2) / 1.4;
+      if (t < 0 || t > 1) continue;
+      const middle = 0.5 + side * (0.09 + 0.23 * t);
+      const off = Math.abs(x - middle) / 0.2;
+      const end = Math.min(1, Math.min(t, 1 - t) * 6);
+      if (off < 1) most = Math.max(most, Math.sqrt(1 - off * off) * end * (0.82 + 0.18 * t));
+    }
+  return most;
+};
+
 const RECIPES: Readonly<Record<PatternName, Recipe>> = {
   planks: {
     metres: [2.4, 1.12],
@@ -464,6 +482,46 @@ const RECIPES: Readonly<Record<PatternName, Recipe>> = {
             : 0.006);
       /* A lit room is lighter below than at its ceiling's edge, and one in three is cold light. */
       to.lit *= 0.8 + 0.2 * (1 - b);
+    },
+  },
+  /* A stitch is five millimetres across and four high, as in a jumper. */
+  knit: {
+    metres: [0.08, 0.08],
+    gathers: 0.4,
+    draw: (u, v, to) => {
+      const yarn = stitch(part(u * 16), part(v * 20));
+      const fibre = noise(u, v, 96, 96, 71) - 0.5;
+      to.h = yarn * 0.0013 + fibre * 0.00018;
+      grey(to, 0.52 + yarn * 0.42 + fibre * 0.12);
+      to.rough = 1;
+    },
+  },
+  /* What cuffs are made of: every rib a column of stitches, and as wide a hollow beside it. */
+  rib: {
+    metres: [0.08, 0.08],
+    gathers: 0.5,
+    draw: (u, v, to) => {
+      const x = part(u * 10);
+      const rib = Math.max(0, Math.cos((x - 0.5) * Math.PI * 2) * 0.62 + 0.38);
+      const yarn = stitch(Math.max(0, Math.min(1, (x - 0.2) / 0.6)), part(v * 20));
+      const fibre = noise(u, v, 96, 96, 73) - 0.5;
+      to.h = rib * 0.0017 + yarn * rib * 0.0006 + fibre * 0.00015;
+      grey(to, 0.42 + rib * 0.38 + yarn * rib * 0.16 + fibre * 0.1);
+      to.rough = 1;
+    },
+  },
+  /* Jeans and work trousers: lines that climb to the right, a little over a millimetre from one to the next. */
+  twill: {
+    metres: [0.06, 0.06],
+    gathers: 0.4,
+    draw: (u, v, to) => {
+      const across = part(u * 40 + v * 24);
+      const ridge = Math.sin(across * Math.PI);
+      const thread = 0.75 + 0.25 * Math.sin(part(v * 72 + across * 0.5) * Math.PI);
+      const slub = noise(u, v, 12, 90, 77) - 0.5;
+      to.h = ridge * thread * 0.0005;
+      grey(to, 0.6 + ridge * thread * 0.34 + slub * 0.14);
+      to.rough = 0.95;
     },
   },
 };

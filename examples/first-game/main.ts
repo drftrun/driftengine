@@ -29,6 +29,7 @@ import {
   holdSplash,
   lerp,
   mulberry32,
+  reached,
   scaleColor,
   srgbColor,
   startLoop,
@@ -526,6 +527,11 @@ function drawHud(): void {
     round.phase.tag !== shown.phase ||
     paused !== shown.paused
   ) {
+    // #region reached
+    /* How far somebody is, for a page that shows the game and keeps count of where people stop. */
+    if (round.phase.tag === 'Won') reached('The last orb', 1);
+    else if (round.gathered > 0) reached(`Orb ${round.gathered}`, round.gathered / round.total);
+    // #endregion
     shown.gathered = round.gathered;
     shown.seconds = seconds;
     shown.phase = round.phase.tag;

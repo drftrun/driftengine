@@ -2,11 +2,13 @@ import path from 'node:path';
 import { bindPose, otherBody } from '@driftengine/animation';
 import type { AnimationClip, MeshData } from '@driftengine/drft';
 import { writeWhole } from '../cache.ts';
+import { clothIn } from '@driftengine/assets';
 import { encoded, sheetOf } from '../game/sheet.ts';
 import { openModel } from '../model/disk.ts';
 import { photographed } from '../model/pictures.ts';
 import { personIn } from '../motion/who.ts';
 import { wornThrough } from '../motion/worn.ts';
+import { sightOf } from '../motion/wornSight.ts';
 import { Refusal, defineTask } from '../task.ts';
 import { say, warn } from '../voice.ts';
 
@@ -90,11 +92,17 @@ export const worn = defineTask({
           fix: `Its surfaces are ${parts.map(({ name }) => name).join(', ')}: --skin says which are skin`,
         },
       );
+    /* What has a net of its own is let fall as the game runs and is kept out of them by that: its bones alone say nothing. */
+    const swings = garments.filter(({ name }) => clothIn(model.data, name) !== null);
+    for (const { name } of swings)
+      say(`${name} swings by itself in a game, which keeps it out of them: it is not asked here`);
+    const held = garments.filter((one) => !swings.includes(one));
+    if (held.length === 0) return { ok: true, wrong: 0, found: [] };
     const rest = bindPose(skin.joints, skin.inverseBind);
-    const all = wornThrough(skin, rest, body, garments, clips, { rate });
+    const all = wornThrough(skin, rest, body, held, clips, { rate });
     const found = all.filter(({ kind, much }) => kind !== 'skin through cloth' || much > through);
     say(
-      `${garments.map(({ name }) => name).join(', ')} over ${body.map(({ name }) => name).join(', ')}, in ${clips.length} ${clips.length === 1 ? 'movement' : 'movements'}`,
+      `${held.map(({ name }) => name).join(', ')} over ${body.map(({ name }) => name).join(', ')}, in ${clips.length} ${clips.length === 1 ? 'movement' : 'movements'}`,
     );
     const wrong = found.filter(({ kind }) => kind === 'skin through cloth').length;
     for (const { kind, says } of found.slice(0, most))
@@ -109,18 +117,16 @@ export const worn = defineTask({
       const shown = found.slice(0, Math.min(most, 8));
       const pictures = await photographed(
         { ...model, clips },
-        shown.map(({ clip, seconds, at }) => {
-          /* From the side of them that place is on. */
-          const round = Math.atan2(at[0], at[2] - 0.01);
-          return {
-            how: 'look' as const,
-            round: (round * 180) / Math.PI,
-            up: 5,
-            near: 1.9,
-            clip,
-            time: seconds,
-          };
-        }),
+        /* The place itself, from near by and from where nothing is before it. */
+        shown.map((fault) => ({
+          how: 'look' as const,
+          round: 0,
+          up: 5,
+          near: 1,
+          clip: fault.clip,
+          time: fault.seconds,
+          ...sightOf(skin, rest, [...body, ...garments], clips, fault),
+        })),
         { root, width: 480, height: 640 },
       );
       writeWhole(

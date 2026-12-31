@@ -27,7 +27,7 @@ A simple solid with a colour or a picture on it.
 | `size` | `[x, y, z]`, from 0.001 (m) | `[1,1,1]` | Width, height and depth in metres. |
 | `material` | material | nothing | One of the project’s own. With one, its surface is the material’s, and what it says itself waits until it is taken off. |
 | `color` | `#rrggbb` | `"#b8bcc4"` | The colour of the surface, or the tint of its picture. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust`, `knit`, `rib`, `twill` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
 | `texture` | a path under `assets/` | nothing | A picture laid over the surface. |
 | `tiling` | number, 0.01 to 20 | `1` | How many times a picture repeats across a metre. For a pattern 1 is its true size, and 2 half of it. |
 | `roughness` | number, 0.02 to 1 | `0.8` | 0 is a mirror, 1 is chalk. |
@@ -755,7 +755,7 @@ Hills to walk on, made from a number.
 | `low` | `#rrggbb` | `"#5d7f45"` | Of the valleys. |
 | `high` | `#rrggbb` | `"#8d8a78"` | Of the tops. |
 | `steep` | `#rrggbb` | `"#6f675c"` | Where it is too steep to grow. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"grass"` | What it looks like from near. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust`, `knit`, `rib`, `twill` | `"grass"` | What it looks like from near. |
 
 ### Road (`road`)
 
@@ -776,7 +776,7 @@ A road through points. The ground under it is made level, it leans into its bend
 | `lampColor` | `#rrggbb` | `"#ffc98a"` | Of their light. |
 | `grip` | number, 0 to 3 | `1` | Below 1 it is wet, and below 0.4 it is ice. |
 | `color` | `#rrggbb` | `"#4a4b50"` | Of its surface. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"asphalt"` | What it is made of. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust`, `knit`, `rib`, `twill` | `"asphalt"` | What it is made of. |
 
 ### Street (`buildings`)
 
@@ -1316,7 +1316,7 @@ In `world` of a scene.
 | `floor` | number, -10000 to 10000 (m) | `-30` | Whatever falls under this height is gone, and a player starts again. |
 | `ground` | true or false | `false` | A plain floor at height 0 that nothing falls through. |
 | `groundColor` | `#rrggbb` | `"#6f8f5a"` | Of the endless floor. |
-| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"none"` | What it is made of. |
+| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust`, `knit`, `rib`, `twill` | `"none"` | What it is made of. |
 <!-- end generated -->
 
 ## The game

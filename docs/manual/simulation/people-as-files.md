@@ -130,7 +130,11 @@ yours:
 
 - **`hair`** is what one says to a barber, in metres, and is grown on whatever head there is.
 - **`head`** lays a sculpt or a scan of a head on somebody. Their eyes, teeth, hair and everything their face does go along.
-- **`wear`** makes a top, trousers, a skirt or a belt by its measures, held by the bones the skin under it is held by.
+- **`wear`** makes a top, trousers, a skirt or a belt by its measures, held by the bones the skin under it is held by, up to eight of
+  them at one place.
+  A top is open `neck` metres from the skin of the neck, as far all round, and `neckBehind` says it for a back that is cut higher.
+  Put on first what goes under: a jumper and then the trousers it is tucked into. What is under an edge goes with that edge, so it stays in
+  there however they bend.
 - **`drape`** gives a garment its folds. It is sewn a little larger than it lies, `full`, let fall once on whoever wears it, and how it
   comes to rest is kept as a normal map.
 - **`fit`** is for what is stiff, such as a holster or a plate: it goes on one bone and never bends, and is moved out until none of
@@ -148,6 +152,38 @@ is made, and nothing in the game, since the garment keeps its triangles and its 
 - **What it has on goes along.** Every place on the garment gets a place of its own in its pictures, so a pattern, a print and a weave
   are drawn anew where they were, `size` texels a side. Put pictures on first and drape last.
 
+![The same person from four sides in a brown jumper and dark trousers with soft folds at the elbows, the waist and the knees.](pictures/sewn.webp)
+
+Both were cut from the skin by their measures and let fall once, in a minute and a half for the two.
+
+### Bands, fabrics, seams and gathers
+
+A jumper is more than a brown surface. All of this is said in the same recipe:
+
+```json
+{
+  "from": "models/guard.glb",
+  "steps": [
+    { "do": "wear", "on": "skin", "kind": "top", "name": "jumper", "long": 0.55, "sleeves": 0.5, "bands": 0.055, "colour": "#6d5538", "bandColour": "#4d3b27" },
+    { "do": "pattern", "what": "jumper", "of": "knit" },
+    { "do": "pattern", "what": "jumper-bands", "of": "rib" },
+    { "do": "drape", "what": "jumper", "of": "wool", "full": 0.06, "size": 2048, "gathers": 0.45, "seams": true }
+  ]
+}
+```
+
+- **`bands`** of `wear` is how wide a band there is at the neck, the hem and the cuffs of a top, or at the waist of trousers and a skirt.
+  It is a part by itself, named after the garment, so it is dyed with `bandColour` and has a fabric of its own. The cloth over it stands
+  out a little, as it does where a cuff holds it together.
+- **`knit`, `rib`, `twill` and `cloth`** of `pattern` are fabrics in their real size: a stitch of a jumper is five millimetres wide.
+  At 2048 texels a side they can be told from near by; a small picture shows their colour and not their threads.
+- **`gathers`** of `drape` is how much longer sleeves or legs are sewn over their cuffs: sleeves that are pushed up, trousers gathered at
+  the ankle.
+- **`seams`** draws the lines it is sewn by: down both sides, over the shoulders, round the armholes, through the fork.
+
+To look at the cut alone, `driftengine model guard.json -o guard.drft --quick` leaves out what takes long and changes no shape: the folds, and
+baked light.
+
 They are the folds of one pose, and are there in all of them; what swings is [cloth](ragdolls-and-cloth.md#cloth-on-a-character). Its
 outline stays as it was cut, and the lighter levels of a model have no folds.
 
@@ -158,8 +194,10 @@ npx driftengine worn public/guard.drft --moves public/motion/guard.drft -o worst
 ```
 
 Every corner of the skin that lies under cloth is held against that cloth in every pose of every movement. It says where skin comes
-through and at which moment, where cloth goes into the body, and where it is stretched to several times what it was made. `-o`
-has a picture of the worst of each.
+through and at which moment, where one garment comes through another, where cloth goes into the body, and where it is stretched to
+several times what it was made. `-o` has a picture of the worst of each, from near by and from where nothing is before it.
+
+A skirt that swings by itself in the game is kept off them by that, and is not asked here.
 
 The movements have to be theirs. A file that was made for somebody of another size is refused, with how much smaller they were and
 which bone is off by how much, since every check of it would be of the wrong person. `otherBody` asks the same in your own code.

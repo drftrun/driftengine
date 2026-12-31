@@ -1222,6 +1222,7 @@ export type { FullscreenConditions } from './ui/fullscreen.ts';
 export {
   SPLASH_HARD_CAP_MS,
   SPLASH_MIN_MS,
+  endSplash,
   forcedSplash,
   holdSplash,
   mountSplash,
@@ -1230,6 +1231,7 @@ export {
   splashMinimum,
   splashWanted,
 } from './ui/splash.ts';
+export { reached } from './ui/reached.ts';
 export type {
   MountedSplash,
   SplashConditions,

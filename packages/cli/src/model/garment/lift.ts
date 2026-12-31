@@ -42,33 +42,78 @@ function freeBefore(
   most: number,
 ): Float64Array {
   const free = new Float64Array(p.length / 3).fill(Infinity);
-  const at = (v: number): V => [p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!];
+  const cell = Math.max(0.01, 2 * most);
+  const cells = new Map<string, number[]>();
+  const planes = new Float64Array(indices.length * 3);
   for (let i = 0; i < indices.length; i += 3) {
-    const [a, b, c] = [at(indices[i]!), at(indices[i + 1]!), at(indices[i + 2]!)];
-    const [e, f] = [less(b, a), less(c, a)];
-    const face = cross(e, f);
-    const reach = 2 * most + Math.max(Math.hypot(...e), Math.hypot(...f));
-    for (let v = 0; v < free.length; v += 1) {
-      const from = at(v);
-      const s = less(from, a);
-      if (Math.abs(s[0]) > reach || Math.abs(s[1]) > reach || Math.abs(s[2]) > reach) continue;
-      const way: V = [out[v * 3]!, out[v * 3 + 1]!, out[v * 3 + 2]!];
-      const towards = dot(way, face);
-      /* Only what looks back at it: its own side is no obstacle. */
-      if (towards > -1e-12) continue;
-      const far = -dot(s, face) / towards;
-      if (far < 1e-5 || far > 2 * most) continue;
-      const q = cross(s, way);
-      const u = -dot(f, q) / towards;
-      const w = dot(e, q) / towards;
-      if (u < -0.05 || w < -0.05 || u + w > 1.05) continue;
-      free[v] = Math.min(free[v]!, far);
+    const [a, b, c] = [0, 1, 2].map((k) => indices[i + k]! * 3) as [number, number, number];
+    const low: number[] = [];
+    const high: number[] = [];
+    for (let k = 0; k < 3; k += 1) {
+      planes[i * 3 + k] = p[b + k]! - p[a + k]!;
+      planes[i * 3 + 3 + k] = p[c + k]! - p[a + k]!;
+      const [l, h] = [
+        Math.min(p[a + k]!, p[b + k]!, p[c + k]!),
+        Math.max(p[a + k]!, p[b + k]!, p[c + k]!),
+      ];
+      /* A little over its edge is on it. */
+      low.push(Math.floor((l - (h - l) * 0.06) / cell));
+      high.push(Math.floor((h + (h - l) * 0.06) / cell));
     }
+    const [e, f] = [0, 3].map((o) => [0, 1, 2].map((k) => planes[i * 3 + o + k]!)) as unknown as [
+      V,
+      V,
+    ];
+    cross(e, f).forEach((x, k) => (planes[i * 3 + 6 + k] = x));
+    for (let x = low[0]!; x <= high[0]!; x += 1)
+      for (let y = low[1]!; y <= high[1]!; y += 1)
+        for (let z = low[2]!; z <= high[2]!; z += 1) {
+          const key = `${x},${y},${z}`;
+          const own = cells.get(key);
+          if (own === undefined) cells.set(key, [i]);
+          else own.push(i);
+        }
+  }
+  for (let v = 0; v < free.length; v += 1) {
+    const from = [0, 1, 2].map((c) => p[v * 3 + c]!) as unknown as V;
+    const way = [0, 1, 2].map((c) => out[v * 3 + c]!) as unknown as V;
+    const [low, high] = [Math.min, Math.max].map((pick) =>
+      from.map((x, c) => Math.floor(pick(x, x + way[c]! * 2 * most) / cell)),
+    ) as [number[], number[]];
+    for (let x = low[0]!; x <= high[0]!; x += 1)
+      for (let y = low[1]!; y <= high[1]!; y += 1)
+        for (let z = low[2]!; z <= high[2]!; z += 1)
+          for (const i of cells.get(`${x},${y},${z}`) ?? []) {
+            const far = met(planes, i * 3, p, indices[i]! * 3, from, way);
+            if (far >= 1e-5 && far <= 2 * most) free[v] = Math.min(free[v]!, far);
+          }
   }
   return free.map((far) => Math.max(LIES, (far - APART) / 2));
 }
-const less = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** How far it is from a place, one way, to a triangle that looks back at it, or -1: its own side is no obstacle. The two sides of it and which way it looks are nine numbers from `o` on. */
+function met(
+  planes: Float64Array,
+  o: number,
+  p: ArrayLike<number>,
+  a: number,
+  from: V,
+  way: V,
+): number {
+  const [nx, ny, nz] = [planes[o + 6]!, planes[o + 7]!, planes[o + 8]!];
+  const towards = way[0] * nx + way[1] * ny + way[2] * nz;
+  if (towards > -1e-12) return -1;
+  const [sx, sy, sz] = [from[0] - p[a]!, from[1] - p[a + 1]!, from[2] - p[a + 2]!];
+  const far = -(sx * nx + sy * ny + sz * nz) / towards;
+  if (far < 0) return -1;
+  const [qx, qy, qz] = [
+    sy * way[2] - sz * way[1],
+    sz * way[0] - sx * way[2],
+    sx * way[1] - sy * way[0],
+  ];
+  const u = -(planes[o + 3]! * qx + planes[o + 4]! * qy + planes[o + 5]! * qz) / towards;
+  const w = (planes[o]! * qx + planes[o + 1]! * qy + planes[o + 2]! * qz) / towards;
+  return u < -0.05 || w < -0.05 || u + w > 1.05 ? -1 : far;
+}
 const cross = (a: V, b: V): V => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
@@ -134,15 +179,18 @@ export function lifted(
     for (let v = 0; v < sheet.held.length; v += 1) {
       const is = far(p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!);
       const wants = Math.min(least[v]!, free[v]!);
-      let by = Math.max(0, wants - is);
+      /* How far it is out already, from the skin it was cut from. */
+      const gone = [0, 1, 2].reduce(
+        (sum, c) => sum + (p[v * 3 + c]! - skin[v * 3 + c]!) * out[v * 3 + c]!,
+        0,
+      );
+      /*
+       * Never farther out than there is room for. On somebody broad the inside of an arm is in their ribs as they were built: out of those by the way that arm faces is farther in, and ten rounds of
+       * it had the cloth in the middle of their chest, from where it stood out in spikes as soon as the arm was lifted.
+       */
+      let by = Math.max(0, Math.min(wants - is, Math.max(rooms[v]!, wants) - gone));
       /* And drawn smooth it is not past the middle either, as long as it stays off the skin. */
-      if (free[v]! < Infinity) {
-        const gone = [0, 1, 2].reduce(
-          (sum, c) => sum + (p[v * 3 + c]! - skin[v * 3 + c]!) * out[v * 3 + c]!,
-          0,
-        );
-        by = Math.min(by, Math.max(free[v]! - gone, LIES - is));
-      }
+      if (free[v]! < Infinity) by = Math.min(by, Math.max(free[v]! - gone, LIES - is));
       if (by !== 0) for (let c = 0; c < 3; c += 1) p[v * 3 + c]! += out[v * 3 + c]! * by;
       const own = side[v] ?? 0;
       if (own !== 0 && (p[v * 3]! - middle) * own < APART / 2)

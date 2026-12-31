@@ -15,6 +15,8 @@ export interface Drawing {
   readonly size: number;
   /** How steep the folds are drawn: 1 is as steep as they fell. */
   readonly strength: number;
+  /** The lines it is sewn by, which are drawn into it: how far each corner of it is from each of them (`seams.ts`). */
+  readonly seams?: (mesh: MeshData) => readonly Float32Array[];
 }
 /** What was drawn. */
 export interface Folds {
@@ -33,6 +35,8 @@ export interface Folds {
 
 /** Farther round than this, as a slope, nothing is drawn: what is folded under is not seen. */
 const STEEP = 1.7;
+/** How wide a seam is to either side of its line and how deep, in metres. */
+const [SEAM, DEEP] = [0.0024, 0.0013];
 /** Texels free round every piece of it, and as many are filled beyond its edge. */
 const GUTTER = 4;
 
@@ -42,7 +46,7 @@ export function drawn(
   net: Net,
   folds: Float32Array,
   skin: DrftSkin,
-  { pose, size, strength }: Drawing,
+  { pose, size, strength, seams }: Drawing,
 ): Folds {
   const { positions: p, indices } = mesh;
   let area = 0;
@@ -64,9 +68,15 @@ export function drawn(
   const { width, height } = laid.pages[0]!;
   const { lightmapUvs, ...whole } = laid.meshes[0]!.mesh;
   const own = deriveTangentsFor({ ...whole, uvs: lightmapUvs! });
+  const lines = seams?.(own) ?? [];
   const skeleton = new Skeleton(skin.joints, skin.inverseBind);
   skeleton.applyPose(pose);
-  const by = { joints: own.joints!, weights: own.weights! };
+  const by = {
+    joints: own.joints!,
+    weights: own.weights!,
+    joints2: own.joints2,
+    weights2: own.weights2,
+  };
   const n = skinned(own.normals, by, skeleton.palette, true);
   const t = skinned(own.tangents!, by, skeleton.palette, true, 4);
   /* The way the coordinates it had run, which are not the ones it has now. */
@@ -89,6 +99,14 @@ export function drawn(
     ]) as [number, number, number, number, number, number];
     const whole2 = (bx - ax) * (cy - ay) - (cx - ax) * (by_ - ay);
     if (Math.abs(whole2) < 1e-9) continue;
+    /* Lines that go through it, and how large a texel is on it: a seam is no finer than those. */
+    const here = lines
+      .map((line) => three.map((v) => line[v]!) as [number, number, number])
+      .filter(
+        (off) => off.every((x) => Math.abs(x) < 0.5) && Math.min(...off.map(Math.abs)) < 0.03,
+      );
+    const texel =
+      here.length === 0 ? 1 : Math.sqrt(areaOf(p3(own.positions, three)) / (Math.abs(whole2) / 2));
     /* Every texel it touches, and those just beyond its edge where nothing else is. */
     const [x0, x1] = [
       Math.floor(Math.min(ax, bx, cx)) - GUTTER,
@@ -130,6 +148,15 @@ export function drawn(
           sx *= STEEP / steep;
           sy *= STEEP / steep;
         }
+        for (const off of here) {
+          const d = share[0]! * off[0] + share[1]! * off[1] + share[2]! * off[2];
+          const wide = Math.max(SEAM, texel * 1.4);
+          /* The slope of a groove, by how fast it is come nearer to along the picture and up it. */
+          const slope = ((2 * DEEP * d) / (wide * wide)) * Math.exp(-((d / wide) ** 2)) * strength;
+          const [e, f] = [off[1] - off[0], off[2] - off[0]];
+          sx -= (slope * (e * (cy - ay) - f * (by_ - ay))) / whole2 / texel;
+          sy -= (slope * (f * (bx - ax) - e * (cx - ax))) / whole2 / texel;
+        }
         if (isIn) degrees.push((Math.atan(Math.min(steep, STEEP)) * 180) / Math.PI);
         put(normal, o, sx, sy);
         if (old === null) continue;
@@ -166,6 +193,20 @@ export function drawn(
     ran,
     turned: [degrees[degrees.length >> 1] ?? 0, degrees[Math.floor(degrees.length * 0.95)] ?? 0],
   };
+}
+
+/** Nine numbers of three corners, and how large that triangle is. */
+const p3 = (p: ArrayLike<number>, three: readonly number[]): number[] =>
+  three.flatMap((v) => [p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!]);
+function areaOf(q: readonly number[]): number {
+  const [e, f] = [3, 6].map((o) => [0, 1, 2].map((c) => q[o + c]! - q[c]!)) as [number[], number[]];
+  return (
+    Math.hypot(
+      e[1]! * f[2]! - e[2]! * f[1]!,
+      e[2]! * f[0]! - e[0]! * f[2]!,
+      e[0]! * f[1]! - e[1]! * f[0]!,
+    ) / 2
+  );
 }
 
 /** A slope as the bytes of a normal map. */

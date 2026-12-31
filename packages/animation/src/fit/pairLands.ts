@@ -95,6 +95,13 @@ export class LandsOn implements Holding {
     for (let j = joint; j >= 0; j = joints[j]?.parent ?? -1) if (j === tip) return true;
     return false;
   }
+  /** Whether it is with that arm, and that arm is on its way there or back in that second. */
+  isWith(by: 0 | 1, hand: 'left' | 'right', now: number): boolean {
+    const { skeleton, person } = this.own;
+    if (by !== this.by || this.chain?.[0] !== jointOf(skeleton.joints, person[hand].upperArm))
+      return false;
+    return Math.abs(now - this.land.at) < COMES + COUNTS;
+  }
   private get other(): Landing {
     return this.both[this.by === 0 ? 1 : 0];
   }

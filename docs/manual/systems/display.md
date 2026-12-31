@@ -356,6 +356,10 @@ to `createRenderer` as `{ splash: { bar } }`.
 `saySplash({ words, failed: true })` is for a game that will not start. The plate stays with the reason on it, or comes
 back with it, where the badge would have left after twenty seconds over nothing.
 
+`endSplash()` is for a game that draws a loading screen of its own: from there on that is what is seen. The plate leaves at
+once, and none comes up with the renderer. It goes for a page's own plate as well, such as the one the Studio's player
+downloads a game behind. Without it a program's own screen is covered until its first frame.
+
 ### From the page's first paint
 
 The badge is code, so it cannot be there before the game's own bundle is. A page that would rather begin with
@@ -365,3 +369,15 @@ in the meantime. In a Vite project that is a plugin of one line, in `transformIn
 have left; where the badge is declined, hiding it is up to the page. Its background and its bar are the page's to
 style: `.drift-splash[data-drift-plate]`, and `--drift-splash-bar`, `--drift-splash-track`, `--drift-splash-width` and
 `--drift-splash-height`.
+
+## How far somebody is
+
+`reached('The hall')` tells the page that shows your game where somebody got to: a chapter, a level, the end, by a name you want to read later. A second number says how much of the game that is, from 0 to 1.
+
+```ts sample=first-game/main.ts#reached
+/* How far somebody is, for a page that shows the game and keeps count of where people stop. */
+if (round.phase.tag === 'Won') reached('The last orb', 1);
+else if (round.gathered > 0) reached(`Orb ${round.gathered}`, round.gathered / round.total);
+```
+
+Call it when they get there. The same place twice in a row is said once. Say places and nothing about who plays. A page that holds the game in a frame hears it as a message, `{ driftgame: true, reached: { where, share } }`, and where nobody holds it nothing happens, so it can stay in a game you also publish elsewhere. A game made of files says its scenes by itself.

@@ -235,6 +235,31 @@ export function saySplash(says: SplashSays): boolean {
   return true;
 }
 
+/** Whether the game has said that it draws from here on: no badge comes up over what it shows. */
+let ended = false;
+
+/**
+ * The game draws its own screen from here on: the badge leaves now, and none comes up with the renderer.
+ *
+ * For a program with a loading screen of its own, which knows what it waits for: the badge covered that until the first frame
+ * of the game, which on a slow machine is most of the wait. A game that has none has more of `saySplash`, whose words and bar
+ * are on the screen that is there already.
+ */
+export function endSplash(): void {
+  ended = true;
+  if (mounted !== null) {
+    mounted.release();
+    return;
+  }
+  const plate = platePage();
+  if (plate === null || plate.hidden || plate.hasAttribute(FAILED)) return;
+  plate.setAttribute('data-drift-splash-leaving', '');
+  setTimeout(() => {
+    plate.removeAttribute('data-drift-splash-leaving');
+    if (!plate.hasAttribute(FAILED)) plate.hidden = true;
+  }, SPLASH_FADE_MS);
+}
+
 /**
  * Keep the engine's badge up until `until` settles, as well as until the game's first frame: a game
  * whose first screen loads for longer than that frame — a stage, figures and their pictures on a
@@ -272,7 +297,7 @@ export function mountSplash(options: SplashOptions = {}): MountedSplash | null {
     search: options.search ?? globalThis.location?.search ?? '',
     document: hasDocument,
   });
-  if (!wanted) return null;
+  if (!wanted || ended) return null;
 
   const minMs = splashMinimum(options.minMs);
   const started = performance.now();

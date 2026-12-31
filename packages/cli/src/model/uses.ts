@@ -278,6 +278,7 @@ const levels = defineStep({
 const light = defineStep({
   name: 'light',
   group: 'use',
+  isSlow: true,
   title: 'Bake its light',
   about:
     'Light worked out once and kept on the model: from its own lamps, or from what a plan says shines. "none" takes it off',

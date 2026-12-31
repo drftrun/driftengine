@@ -20,7 +20,7 @@ export interface Stands {
 /** As many places as are asked at once at the most. */
 export const MANY = 256;
 /** What is near nothing of them is this far off, in metres. */
-const NOWHERE = 0.1;
+export const NOWHERE = 0.1;
 const HIT = new Float64Array(5);
 const AT = vec3.create();
 const WHERE = new Float64Array(MANY * 3);

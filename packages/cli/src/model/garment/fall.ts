@@ -19,6 +19,12 @@ export interface Falls {
   readonly cloth: ClothMaterial;
   /** How much longer and wider it is cut than it lies: 0.05 is a twentieth. */
   readonly full: number;
+  /** How much longer it is cut again along a sleeve or a leg, for each point of it as it lies: gathered over a cuff. None where left out. */
+  readonly gathers?: (
+    x: number,
+    y: number,
+    z: number,
+  ) => { readonly much: number; readonly along: readonly [number, number, number] } | null;
   /** How long it falls once they stand like that, in seconds. */
   readonly seconds: number;
 }
@@ -53,7 +59,7 @@ export function fallen(
   net: Net,
   body: MeshData,
   skin: DrftSkin,
-  { pose, cloth, full, seconds }: Falls,
+  { pose, cloth, full, seconds, gathers }: Falls,
 ): { readonly positions: Float32Array; readonly lay: Float32Array } {
   const { positions, normals, indices, held, count, cut, middles } = net;
   /* It hangs from the highest of its openings: a neck, or a waist. */
@@ -99,7 +105,14 @@ export function fallen(
   const { pairs, rest } = sheet.distance;
   const longer = rest.map((long, k) => {
     const free = (hangs[pairs[k * 2]!]! + hangs[pairs[k * 2 + 1]!]!) / 2;
-    return long * (1 + full * smooth((free - HOLDS) / (LETS_GO - HOLDS)));
+    const is = 1 + full * smooth((free - HOLDS) / (LETS_GO - HOLDS));
+    const [a, b] = [pairs[k * 2]! * 3, pairs[k * 2 + 1]! * 3];
+    const more = gathers?.(positions[a]!, positions[a + 1]!, positions[a + 2]!);
+    if (more === undefined || more === null) return long * is;
+    /* Along the limb and not round it: a sleeve that is pushed up is as wide as it was. */
+    const way = [0, 1, 2].map((c) => positions[b + c]! - positions[a + c]!);
+    const on = way.reduce((sum, x, c) => sum + x * more.along[c]!, 0) / (Math.hypot(...way) || 1);
+    return long * (is + more.much * on * on);
   });
   const { tethers } = sheet;
   const one = new SkinnedCloth({
@@ -140,10 +153,17 @@ function between(a: Pose, b: Pose, t: number, out: Pose): void {
   }
 }
 
+/** What each corner of something goes with, four bones and four more. */
+interface Held {
+  readonly joints: ArrayLike<number>;
+  readonly weights: ArrayLike<number>;
+  readonly joints2?: ArrayLike<number> | undefined;
+  readonly weights2?: ArrayLike<number> | undefined;
+}
 /** Places, or with `isWay` ways, as the bones have them. */
 export function skinned(
   of: ArrayLike<number>,
-  { joints, weights }: { readonly joints: ArrayLike<number>; readonly weights: ArrayLike<number> },
+  { joints, weights, joints2, weights2 }: Held,
   palette: Float32Array,
   isWay = false,
   wide = 3,
@@ -151,10 +171,11 @@ export function skinned(
   const count = of.length / wide;
   const out = new Float32Array(count * 3);
   for (let v = 0; v < count; v += 1)
-    for (let q = 0; q < 4; q += 1) {
-      const w = weights[v * 4 + q]!;
+    for (let q = 0; q < (joints2 === undefined ? 4 : 8); q += 1) {
+      const at = v * 4 + (q % 4);
+      const w = (q < 4 ? weights : weights2)?.[at] ?? 0;
       if (w === 0) continue;
-      const m = joints[v * 4 + q]! * 16;
+      const m = ((q < 4 ? joints : joints2)?.[at] ?? 0) * 16;
       for (let c = 0; c < 3; c += 1)
         out[v * 3 + c]! +=
           w *

@@ -96,6 +96,41 @@ test('cloth that is held at one end by nobody is stretched, and says how far', (
   expect(over(tube(0.045, eased), [{ ...bends, tracks: [] }])).toEqual([]);
 });
 
+test('TWO THAT ARE WORN OVER EACH OTHER GO THROUGH EACH OTHER, and it says which through which', () => {
+  const [shirt, coat] = [tube(0.045, eased), tube(0.05, eased)];
+  /* Under a coat whose elbow bends a hand's breadth too late. */
+  const late = tube(0.05, (y) => eased(y + 0.1));
+  const both = (outer: MeshData) =>
+    wornThrough(
+      skin,
+      rest,
+      [{ name: 'skin', mesh: tube(0.04, eased) }],
+      [
+        { name: 'shirt', mesh: shirt },
+        { name: 'coat', mesh: outer },
+      ],
+      [bends],
+    ).filter(({ kind }) => kind === 'cloth through cloth');
+  expect(both(coat)).toEqual([]);
+  const [worst] = both(late);
+  expect(worst?.part).toBe('coat');
+  expect(worst?.says).toMatch(/: shirt is \d+\.\d mm through coat, at the (upper|fore)$/);
+});
+
+test('A THREAD THAT WAS NEXT TO NOTHING AND IS DRAWN OUT IS TOLD: gathered cloth tears where nobody looked', () => {
+  /* Two corners half a millimetre from each other, of which one goes with the forearm and one does not. */
+  const torn = tube(0.045, eased);
+  const own = 12 * 16;
+  torn.positions.set(
+    [torn.positions[own * 3]!, torn.positions[own * 3 + 1]! + 0.0245, torn.positions[own * 3 + 2]!],
+    own * 3,
+  );
+  torn.weights!.set([1, 0], own * 4);
+  torn.weights!.set([0, 1], (own - 16) * 4);
+  const found = over(torn).filter(({ kind }) => kind === 'stretched');
+  expect(found[0]?.much).toBeGreaterThan(2);
+});
+
 const home = mkdtempSync(path.join(tmpdir(), 'worn-'));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 /**

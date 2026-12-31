@@ -10,6 +10,7 @@ import { PATTERNS, describeImage, surfacePattern } from '@driftengine/assets';
 import { wrapped } from './wrap.ts';
 import { Refusal } from '../task.ts';
 import { PLAIN, arranged, meant, namesOf, withMeshes, without } from './parts.ts';
+import { threadsIn, threadsKept } from './garment/threads.ts';
 import {
   type Fields,
   type Given,
@@ -360,10 +361,13 @@ const pattern = defineStep({
     ];
     const surfaces = [...surfacesOf(model)];
     const meshes = new Map<number, MeshData>();
+    let data = model.data;
     for (const part of parts) {
       const was = surfaces[part]!;
+      /* Cloth has coordinates of its own, along its threads; anything else is laid on from whichever side each place looks. */
+      const threads = threadsIn(data, was.name);
       const { mesh, material } = looking(
-        wrapped(meshOf(model, part), 1),
+        threads === null ? wrapped(meshOf(model, part), 1) : meshOf(model, part),
         {
           ...was,
           albedo,
@@ -376,12 +380,20 @@ const pattern = defineStep({
         colour === undefined ? {} : { colour },
       );
       const uvs = (mesh.uvs as Float32Array).map(
-        (x, i) => x / ((made.metres[i % 2] as number) * larger),
+        (x, i) => (x * (threads?.[i % 2] ?? 1)) / ((made.metres[i % 2] as number) * larger),
       );
+      if (threads !== null)
+        data = threadsKept(data, was.name, [made.metres[0] * larger, made.metres[1] * larger]);
       meshes.set(part, { ...mesh, uvs });
       surfaces[part] = { ...material, name: was.name === '' ? of : was.name };
     }
-    return onlyWorn(withMeshes({ ...model, materials: surfaces, textures }, meshes, true));
+    return onlyWorn(
+      withMeshes(
+        { ...model, ...(data === undefined ? {} : { data }), materials: surfaces, textures },
+        meshes,
+        true,
+      ),
+    );
   },
 });
 

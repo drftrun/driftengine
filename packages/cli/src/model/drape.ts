@@ -1,14 +1,17 @@
 /** A garment that hangs in folds: let fall once on whoever wears it, and what it had on in pictures drawn on it anew. */
 import { bindPose, sampleHeld } from '@driftengine/animation';
 import { CODEC_PNG } from '@driftengine/drft';
-import type { DrftTextureSource } from '@driftengine/drft';
+import type { DrftTextureSource, MeshData } from '@driftengine/drft';
 import { CLOTHS } from '@driftengine/physics';
 import { personIn } from '../motion/who.ts';
 import { Refusal } from '../task.ts';
 import { bodyKept } from './garment/bare.ts';
+import { measured } from './garment/body.ts';
 import { draped, drawnAnew, overWeave } from './garment/drape.ts';
 import type { Texels } from './garment/drape.ts';
+import { gatheredOver, seamsOf } from './garment/seams.ts';
 import { standing } from './garment/stands.ts';
+import { threadsKept } from './garment/threads.ts';
 import { meant } from './parts.ts';
 import { defineStep, meshOf } from './step.ts';
 import { onlyWorn, surfacesOf } from './surface.ts';
@@ -22,6 +25,7 @@ const FALLS = 1.5;
 export const drape = defineStep({
   name: 'drape',
   group: 'people',
+  isSlow: true,
   title: 'Folds in what they wear',
   about:
     'A garment let fall once on whoever wears it, and its folds kept as a normal map: it has as many triangles as before and moves as before. It takes half a minute',
@@ -59,15 +63,32 @@ export const drape = defineStep({
       otherwise: 1,
       about: 'How deep they are drawn: 1 is as they fell',
     },
+    gathers: {
+      kind: 'number',
+      least: 0,
+      most: 1,
+      otherwise: 0,
+      about:
+        'How much longer its sleeves or legs are sewn over their cuffs: 0.4 for sleeves that are pushed up, or trousers gathered at the ankle',
+    },
+    seams: {
+      kind: 'flag',
+      about: 'Draw the lines it is sewn by: sides, shoulders, armholes, fork',
+    },
   },
   example: { what: 'shirt', of: 'shirt', full: 0.05 },
-  async run(model, { what, of, full, clip, at, size, strength }, { png, texels, note }) {
+  async run(
+    model,
+    { what, of, full, clip, at, size, strength, gathers, seams = false },
+    { png, texels, note },
+  ) {
     if (png === undefined) throw new Refusal('There is nothing here that writes a picture');
     const { skin, person } = personIn(model, 'This model');
     const surfaces = [...surfacesOf(model)];
     const skinAt = surfaces.findIndex(({ name }) => /skin|body/i.test(name));
     const body = bodyKept(model.data) ?? (skinAt < 0 ? null : meshOf(model, skinAt));
     if (body === null) throw new Refusal('No part of it is called skin or body to fall on');
+    const who = measured(skin, person);
     let pose = standing(skin, person);
     if (clip !== undefined) {
       const played = clipNamed(model, clip);
@@ -76,6 +97,7 @@ export const drape = defineStep({
     }
     const textures: DrftTextureSource[] = [...(model.textures ?? [])];
     const meshes = [...model.meshes];
+    let data = model.data;
     const read = async (picture: number): Promise<Texels> => {
       if (texels === undefined)
         throw new Refusal('There is nothing here that reads a picture', {
@@ -100,6 +122,8 @@ export const drape = defineStep({
         seconds: FALLS,
         size: 2 ** Math.round(Math.log2(size)),
         strength,
+        ...(gathers > 0 ? { gathers: gatheredOver(mesh, who, gathers) } : {}),
+        ...(seams ? { seams: (of: MeshData) => seamsOf(of, who) } : {}),
       });
       const { width, height } = made;
       const put = async (name: string, rgba: Uint8Array): Promise<number> => {
@@ -140,10 +164,18 @@ export const drape = defineStep({
             }),
       };
       meshes[part] = made.mesh;
+      /* Its coordinates are of its own pictures now. */
+      if (data !== undefined) data = threadsKept(data, named, null);
       note?.(
         `${named}: half of it faces ${made.turned[0].toFixed(0)} degrees round from where it did, and the cloth went by ${(made.went[0] * 1000).toFixed(0)} mm; ${width} by ${height} texels`,
       );
     }
-    return onlyWorn({ ...model, meshes, materials: surfaces, textures });
+    return onlyWorn({
+      ...model,
+      ...(data === undefined ? {} : { data }),
+      meshes,
+      materials: surfaces,
+      textures,
+    });
   },
 });

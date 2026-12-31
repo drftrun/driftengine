@@ -14,6 +14,8 @@ export interface Ringed {
   readonly top: number;
   readonly low: number;
   readonly room: number;
+  /** Air at the waist of what hangs by it. */
+  readonly waist: number;
   readonly flare: number;
   readonly isStiff: boolean;
 }
@@ -26,7 +28,7 @@ const [NET_ROUND, NET_DOWN] = [3, 2] as const;
 export function ringed(
   bodies: readonly Sheet[],
   { thighs, hipY, hips, limbs, sides }: Measured,
-  { top, low, room, flare, isStiff }: Ringed,
+  { top, low, room, waist, flare, isStiff }: Ringed,
 ): { readonly sheet: Sheet; readonly isBelow: number[]; readonly cloth: WornCloth | undefined } {
   const rows = Math.max(isStiff ? 1 : 3, Math.ceil((top - low) / APART));
   const middle = [(thighs[0][0] + thighs[1][0]) / 2, (thighs[0][2] + thighs[1][2]) / 2] as const;
@@ -53,6 +55,8 @@ export function ringed(
   for (let r = 0; r <= rows; r += 1) {
     const y = top - ((top - low) * r) / rows;
     const now = new Float64Array(ROUND);
+    /* It hangs by its waist, which lies on them: the room is below that. */
+    const air = isStiff ? room : Math.min(room, waist + (room - waist) * smooth((top - y) / 0.07));
     for (const [px, py, pz] of near)
       if (Math.abs(py - y) < 0.015)
         /* As far as it reaches that way: between two legs it is where a string round both would be. */
@@ -60,10 +64,11 @@ export function ringed(
           now[k] = Math.max(now[k]!, px * cx + pz * cz);
         });
     now.forEach((reach, k) => {
-      wide[k] = Math.max(wide[k]!, reach + room);
+      wide[k] = Math.max(wide[k]!, reach + air);
     });
+    const round = stringed(wide);
     wayOf.forEach(([cx, cz], k) => {
-      const even = (wide[(k + ROUND - 1) % ROUND]! + wide[k]! * 2 + wide[(k + 1) % ROUND]!) / 4;
+      const even = (round[(k + ROUND - 1) % ROUND]! + round[k]! * 2 + round[(k + 1) % ROUND]!) / 4;
       const l = even + flare * ((top - y) / Math.max(1e-6, top - low));
       sheet.positions.push(middle[0] + cx * l, y, middle[1] + cz * l);
       sheet.normals.push(cx, 0, cz);
@@ -91,6 +96,24 @@ export function ringed(
     }
   facing(sheet);
   return { sheet, isBelow, cloth: isStiff ? undefined : netOf(sheet, rows) };
+}
+
+/**
+ * How far out a string round something is in every direction, by how far that something reaches in every one of them.
+ *
+ * Those are not the same: what reaches farthest to the front and to the right of an oval is not on the line that goes there from its middle, and a waist that was put as far out as that stood off somebody's sides like the rim
+ * of a pot. A string is as far out as the nearest of all lines that it may not be over.
+ */
+function stringed(reach: Float64Array): Float64Array {
+  return Float64Array.from({ length: ROUND }, (_, k) => {
+    let least = Infinity;
+    for (let q = -ROUND / 4 + 1; q < ROUND / 4; q += 1)
+      least = Math.min(
+        least,
+        reach[(k + q + ROUND) % ROUND]! / Math.cos((q / ROUND) * Math.PI * 2),
+      );
+    return least;
+  });
 }
 
 /** Every other ring and every third point of it. The hem is always one of them, or what is drawn below the net would hang from nothing. */

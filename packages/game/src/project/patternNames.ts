@@ -24,6 +24,9 @@ export const PATTERNS = {
   marble: 'Marble',
   leather: 'Leather',
   rust: 'Rusty metal',
+  knit: 'Knitwear',
+  rib: 'Ribbing',
+  twill: 'Twill',
 } as const;
 /** The name of a surface that is made from numbers. */
 export type PatternName = keyof typeof PATTERNS;

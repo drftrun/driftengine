@@ -35,6 +35,10 @@ function recipeOf(file: string, named: string): Recipe {
   };
 }
 
+/** One that nobody knows is said by whoever goes through them. */
+const isSlow = ({ do: name }: Told): boolean =>
+  STEPS.find((step) => step.name === name)?.isSlow === true;
+
 export const model = defineTask({
   name: 'model',
   about: 'A model made or changed by steps: shapes, cuts, surfaces, collision, light',
@@ -56,11 +60,23 @@ export const model = defineTask({
       kind: 'flag',
       about: 'Every number in full and nothing packed, for a model that is worked on further',
     },
+    quick: {
+      kind: 'flag',
+      about:
+        'Without the steps that take long and change no shape, to look at the rest: folds, baked light',
+    },
     steps: { kind: 'flag', about: 'Say what steps there are' },
     about: { kind: 'text', about: 'Say what one of them takes' },
   },
   async run({ given, options, root }) {
-    const { out, do: more = [], plain = false, steps: isAsking = false, about } = options;
+    const {
+      out,
+      do: more = [],
+      plain = false,
+      quick = false,
+      steps: isAsking = false,
+      about,
+    } = options;
     if (about !== undefined) {
       const step = stepNamed(about);
       say(`${step.name}: ${step.about}`);
@@ -111,9 +127,12 @@ export const model = defineTask({
         });
       }
     });
+    const all = [...recipe.steps, ...asked];
+    const slow = quick ? all.filter((told) => isSlow(told)) : [];
+    if (slow.length > 0) say(`  without ${slow.map((told) => told.do).join(', ')}, to be quick`);
     const made = await allDone(
       begun.model,
-      [...recipe.steps, ...asked],
+      all.filter((told) => !slow.includes(told)),
       handsAt(folder, root, (line) => say(`  ${line}`)),
     );
     const called =

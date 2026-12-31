@@ -9,7 +9,7 @@
 import type { MeshData } from '@driftengine/drft';
 
 import type { Skeleton } from '../skeleton.ts';
-import { farFrom } from '../touch/thingOf.ts';
+import { BentSkin } from './bentSkin.ts';
 
 interface Bent {
   readonly skeleton: Skeleton;
@@ -27,8 +27,7 @@ const REACH = 0.05;
 
 export class DrawnSkin {
   private readonly hand: readonly Corners[];
-  private near: { readonly corners: readonly Corners[]; readonly indices: Uint32Array } | null =
-    null;
+  private near: { readonly corners: readonly Corners[]; readonly skin: BentSkin } | null = null;
 
   constructor(
     private readonly mine: Bent,
@@ -91,29 +90,40 @@ export class DrawnSkin {
       corners.push({ from, which: [...place.keys()] });
       first += place.size;
     }
-    this.near = indices.length === 0 ? null : { corners, indices: Uint32Array.from(indices) };
+    this.near =
+      indices.length === 0
+        ? null
+        : { corners, skin: new BentSkin(together(corners, this.other), indices) };
   }
 
   /** How deep the hand is in them now, in metres and less than nought where it hovers, or null where nothing of them is near it. */
   deep(): number | null {
     if (this.near === null) return null;
-    const { corners, indices } = this.near;
-    const parts = corners.map((one) => bent(one, this.other));
-    const positions = new Float32Array(parts.reduce((sum, { length }) => sum + length, 0));
-    let o = 0;
-    for (const part of parts) {
-      positions.set(part, o);
-      o += part.length;
-    }
-    const far = farFrom({ positions, indices }, REACH);
+    const { corners, skin } = this.near;
+    skin.bends(together(corners, this.other));
     let most = -Infinity;
     for (const one of this.hand) {
       const at = bent(one, this.mine);
       for (let i = 0; i < at.length; i += 3)
-        most = Math.max(most, -far(at[i] as number, at[i + 1] as number, at[i + 2] as number));
+        most = Math.max(
+          most,
+          -skin.far(at[i] as number, at[i + 1] as number, at[i + 2] as number, REACH),
+        );
     }
     return most;
   }
+}
+
+/** Where the corners of several meshes are in the world, one after another. */
+function together(corners: readonly Corners[], whose: Bent): Float32Array {
+  const parts = corners.map((one) => bent(one, whose));
+  const all = new Float32Array(parts.reduce((sum, { length }) => sum + length, 0));
+  let o = 0;
+  for (const part of parts) {
+    all.set(part, o);
+    o += part.length;
+  }
+  return all;
 }
 
 /** Where some corners are in the world, bent as their skeleton is posed. */

@@ -31,6 +31,7 @@ export function measured(skin: DrftSkin, person: PersonJoints) {
     };
   });
   const head = under(at(person.head));
+  const headAt = places[at(person.head)]!;
   /** How far along an arm a place is, from the shoulder. */
   const alongArm = ([a, b, c]: readonly [V, V, V], q: V): number => {
     const on = (from: V, to: V): readonly [far: number, along: number, long: number] => {
@@ -49,9 +50,88 @@ export function measured(skin: DrftSkin, person: PersonJoints) {
     return upper[0] <= lower[0] ? upper[1] : upper[2] + lower[1];
   };
   const sides = [at(person.left.thigh), at(person.right.thigh)] as const;
-  return { neckAt, thighs, sides, hips: joints[sides[0]]!.parent, hipY, limbs, head, alongArm };
+  return {
+    neckAt,
+    headAt,
+    thighs,
+    sides,
+    hips: joints[sides[0]]!.parent,
+    hipY,
+    limbs,
+    head,
+    alongArm,
+  };
 }
 export type Measured = ReturnType<typeof measured>;
+
+/** How far from its bone the skin of a neck is at the most, and how far to a side of the middle it is looked at behind and before, in metres. */
+const [NEAR, BESIDE] = [0.16, 0.03];
+
+interface Mesh {
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}
+
+/** How far the skin round a place goes at its height: behind, before and to both sides. Infinite where there is none. */
+function round(
+  { positions, indices }: Mesh,
+  [x, y, z]: V,
+): readonly [behind: number, before: number, left: number, right: number] {
+  let [behind, before, left, right] = [Infinity, -Infinity, Infinity, -Infinity];
+  const at = (v: number, c: number): number => positions[v * 3 + c]!;
+  for (let i = 0; i < indices.length; i += 1) {
+    const [a, b] = [indices[i]!, indices[i % 3 === 2 ? i - 2 : i + 1]!];
+    if (at(a, 1) > y === at(b, 1) > y) continue;
+    /* Where this edge goes through that height. */
+    const t = (y - at(a, 1)) / (at(b, 1) - at(a, 1));
+    const [across, ahead] = [0, 2].map((c) => at(a, c) + (at(b, c) - at(a, c)) * t) as [
+      number,
+      number,
+    ];
+    if (Math.abs(across - x) > NEAR || Math.abs(ahead - z) > NEAR) continue;
+    [left, right] = [Math.min(left, across), Math.max(right, across)];
+    if (Math.abs(across - x) > BESIDE) continue;
+    [behind, before] = [Math.min(behind, ahead), Math.max(before, ahead)];
+  }
+  return [behind, before, left, right];
+}
+
+/**
+ * How far something is from a neck, in metres: to its side, and down from where it begins. An edge that is as far from it all round is what a
+ * neck of a sweater is. **From the skin of it and not from its bone**, which on many bodies lies in the spine, four centimetres
+ * from the skin behind it and ten from the one before; and not in a ball either, which goes into a back that is flat to a point.
+ *
+ * `middle` is how far ahead the middle of it is, half way between the skin behind and before.
+ *
+ * It is an oval at the height of its joint and another half way up to the head, since a neck leans ahead as it goes up.
+ */
+export function fromNeck(
+  mesh: Mesh,
+  neckAt: V,
+  headAt: V,
+): { readonly far: (x: number, y: number, z: number) => number; readonly middle: number } {
+  const upAt = neckAt.map((from, c) => from + (headAt[c]! - from) / 2) as unknown as V;
+  const [behind, before] = round(mesh, neckAt);
+  const up = round(mesh, upAt);
+  const isThere = before > behind && up[1] > up[0] && up[3] > up[2];
+  /* A body that ends below its neck has a joint and no skin there: as thick as a neck is. */
+  const middle = isThere ? [(behind + before) / 2, (up[0] + up[1]) / 2] : [neckAt[2], upAt[2]];
+  const deep = isThere ? [(before - behind) / 2, (up[1] - up[0]) / 2] : [0.062, 0.062];
+  const wide = isThere ? (up[3] - up[2]) / 2 : 0.062;
+  const tall = Math.max(0.01, upAt[1] - neckAt[1]);
+  const far = (x: number, y: number, z: number): number => {
+    const t = Math.max(0, Math.min(1, (y - neckAt[1]) / tall));
+    const [across, ahead] = [
+      x - neckAt[0] - (upAt[0] - neckAt[0]) * t,
+      z - middle[0]! - (middle[1]! - middle[0]!) * t,
+    ];
+    const depth = deep[0]! + (deep[1]! - deep[0]!) * t;
+    const share = Math.hypot(across / wide, ahead / depth);
+    const aside = share <= 1 ? 0 : Math.hypot(across, ahead) * (1 - 1 / share);
+    return Math.hypot(aside, Math.max(0, neckAt[1] - y));
+  };
+  return { far, middle: middle[0]! };
+}
 
 /** Where a joint is as the skeleton was built. */
 function placeOf({ inverseBind }: DrftSkin, j: number): V {

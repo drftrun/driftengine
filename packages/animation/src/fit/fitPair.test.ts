@@ -112,6 +112,8 @@ describe('two who hold each other', () => {
     seconds: number,
     [wide, deep]: readonly [number, number],
     belly: number,
+    /** Of the hand itself, or of the last two centimetres of its fingers. */
+    which: 'hand' | 'tips' = 'hand',
   ): number => {
     const posed = clips.map((clip) => {
       const skeleton = new Skeleton(JOINTS, new Float32Array(JOINTS.length * 16));
@@ -134,11 +136,14 @@ describe('two who hold each other', () => {
     ];
     const [c, s] = [Math.cos(PLACE[2]), Math.sin(PLACE[2])];
     let near = Infinity;
-    const m = posed[0].subarray(of(`${hand}Hand`) * 16);
+    const isTips = which === 'tips';
+    const m = posed[0].subarray(of(isTips ? `${hand}Fingers` : `${hand}Hand`) * 16);
     for (let i = -4; i <= 4; i += 1)
       for (let j = -4; j <= 4; j += 1)
         for (const k of [-1, 1]) {
-          const [x, y, z] = [0.015 * k, -0.04 + 0.01 * i, 0.01 + 0.01 * j];
+          const [x, y, z] = isTips
+            ? [0.009 * k, -0.07 + 0.0025 * i, 0.008 * j]
+            : [0.015 * k, -0.04 + 0.01 * i, 0.01 + 0.01 * j];
           const at = [0, 1, 2].map((r) => m[r]! * x + m[4 + r]! * y + m[8 + r]! * z + m[12 + r]!);
           /* From the first one's to where the second stands. */
           const [dx, dz] = [at[0]! - PLACE[0], at[2]! - PLACE[1]];
@@ -185,6 +190,40 @@ describe('two who hold each other', () => {
         }
     },
   );
+
+  it('LAYS A PALM ON THEM WHATEVER ITS FINGERS DID, and the fingers after it: a hand that was recorded closed hung in the air by as much as its fist', () => {
+    /* Both hands shut to a fist, which is what somebody has who was recorded holding a jacket. */
+    const shut = clipOf(2, (t) => {
+      const pose = sampled(embraces(8, 80), t, REST) as Pose;
+      bent(pose, 'leftFingers', [0, 0, 1], -85);
+      bent(pose, 'rightFingers', [0, 0, 1], 85);
+      return pose;
+    });
+    const mine = { isRound: true, hasFingers: true };
+    const fitted = fitPair(sideOf(shut, mine), sideOf(sways(), { isRound: true }), {
+      place: PLACE,
+      holds: HOLDS,
+      rate: 30,
+    });
+    for (const hand of ['left', 'right'] as const) {
+      for (let t = 1; t <= 1.7; t += 0.1) {
+        const near = between(fitted, hand, t, [0.15, 0.11], 0.11) * 1000;
+        expect(near, `${hand} at ${t.toFixed(1)}`).toBeLessThan(0);
+        expect(near, `${hand} at ${t.toFixed(1)}`).toBeGreaterThan(-9);
+      }
+      for (const t of [1.1, 1.3, 1.5]) {
+        const tips = between(fitted, hand, t, [0.15, 0.11], 0.11, 'tips') * 1000;
+        expect(tips, `the fingers of ${hand} at ${t}`).toBeGreaterThan(-12);
+        expect(tips, `the fingers of ${hand} at ${t}`).toBeLessThan(6);
+      }
+      /* As they were recorded where it holds nobody. */
+      const q = (sampled(fitted.clips[0], 0.1, REST) as Pose).rotation.subarray(
+        of(`${hand}Fingers`) * 4,
+      );
+      expect((2 * Math.acos(Math.abs(q[3] as number)) * 180) / Math.PI, hand).toBeCloseTo(85, 0);
+    }
+    for (const off of fitted.off) expect(off).toBeLessThan(0.005);
+  });
 
   it('SAYS HOW DEEP AN ARM IS WHERE THERE IS NO WAY ROUND, though its hand arrived', () => {
     /* A hand on the back of somebody three times as broad as an arm is long to go round. */

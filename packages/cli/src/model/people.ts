@@ -1,7 +1,7 @@
 /** Somebody in a model: made from a description, and dressed by measurements. */
 import { packCloth } from '@driftengine/assets';
 import { readDrft, sourceOf, writeDrft } from '@driftengine/drft';
-import type { MeshData } from '@driftengine/drft';
+import type { DrftMaterial, MeshData } from '@driftengine/drft';
 import { personIn } from '../motion/who.ts';
 import { lookIn } from '../motion/look.ts';
 import { maker } from '../motion/maker.ts';
@@ -10,6 +10,7 @@ import { drape } from './drape.ts';
 import { bodyKept, keptBody } from './garment/bare.ts';
 import { garmentOn } from './garment/make.ts';
 import { fitted } from './garment/stiff.ts';
+import { threadsKept } from './garment/threads.ts';
 import { singleHairs, styled, together } from './head/hair.ts';
 import { layHead } from './head/lay.ts';
 import type { HeadPoints } from './head/points.ts';
@@ -17,7 +18,7 @@ import { sculptOf } from './head/sculpt.ts';
 import { onlyUsed } from './changes.ts';
 import { meant } from './parts.ts';
 import { freeName } from './shapes.ts';
-import { type Step, defineStep, meshOf } from './step.ts';
+import { type Step, type Triple, defineStep, meshOf } from './step.ts';
 import { surfacesOf } from './surface.ts';
 
 const person = defineStep({
@@ -340,6 +341,13 @@ const wear = defineStep({
       otherwise: 0.035,
       about: 'How far it is open round the neck',
     },
+    neckBehind: {
+      kind: 'number',
+      least: 0,
+      most: 0.2,
+      unit: 'm',
+      about: 'How far it is open behind, where that is less than before or more',
+    },
     waist: {
       kind: 'number',
       least: -0.05,
@@ -372,7 +380,17 @@ const wear = defineStep({
       otherwise: 0.018,
       about: 'How far its edges are folded in',
     },
+    bands: {
+      kind: 'number',
+      least: 0,
+      most: 0.15,
+      unit: 'm',
+      otherwise: 0,
+      about:
+        'How wide a band there is at its neck, hem and cuffs, or at its waist: a part by itself, "sweater-bands", to be dyed and knitted otherwise',
+    },
     colour: { kind: 'colour', otherwise: '#3b4654', about: 'What it is dyed' },
+    bandColour: { kind: 'colour', about: 'What its bands are dyed: as it is where left out' },
     name: { kind: 'text', about: 'What it is called: what it is where left out' },
     keeps: {
       kind: 'flag',
@@ -382,7 +400,23 @@ const wear = defineStep({
   example: { kind: 'top', long: 0.62, sleeves: 0.24, colour: '#7a2f2a' },
   run(
     model,
-    { on, kind, long, sleeves, neck, waist, room, flare, hem, colour, name = kind, keeps = false },
+    {
+      on,
+      kind,
+      long,
+      sleeves,
+      neck,
+      neckBehind = neck,
+      waist,
+      room,
+      flare,
+      hem,
+      bands,
+      colour,
+      bandColour = colour,
+      name = kind,
+      keeps = false,
+    },
     { note },
   ) {
     const { skin, person: who } = personIn(model, 'This model');
@@ -402,7 +436,13 @@ const wear = defineStep({
       throw new Refusal(
         `"${surfaces[part]!.name}" hangs on no bones, so nothing worn on it would move`,
       );
-    const { mesh, hides, cloth } = garmentOn(
+    const {
+      mesh,
+      bands: band,
+      hides,
+      holds,
+      cloth,
+    } = garmentOn(
       body,
       skin,
       who,
@@ -411,10 +451,12 @@ const wear = defineStep({
         long,
         sleeves,
         neck,
+        neckBehind,
         waist,
         room,
         flare,
         hem,
+        bands,
       },
       model.meshes.flatMap((other, i) =>
         i === part ||
@@ -425,9 +467,11 @@ const wear = defineStep({
           : [{ mesh: other, goes: goesUnder(surfaces[i]!.name) }],
       ),
     );
-    const colors = new Float32Array(mesh.colors.length);
-    for (let i = 0; i < colors.length; i += 1) colors[i] = colour[i % 3]!;
-    const own: MeshData = { ...mesh, colors };
+    const dyed = (of: MeshData, as: Triple): MeshData => ({
+      ...of,
+      colors: Float32Array.from(of.colors, (_, i) => as[i % 3]!),
+    });
+    const own = dyed(mesh, colour);
     const meshes = [...model.meshes];
     let gone = 0;
     /* What it covers is not there any more, of the skin and of what was worn under it. */
@@ -436,7 +480,7 @@ const wear = defineStep({
         if (!('joints' in other) || other.joints === undefined) continue;
         if (i !== part && (NOT_WORN.test(surfaces[i]!.name) || !goesUnder(surfaces[i]!.name)))
           continue;
-        const covered = new Set(hides(other));
+        const covered = new Set(hides(other, i === part ? undefined : TUCKED));
         gone += covered.size;
         if (covered.size === 0) continue;
         const indices: number[] = [];
@@ -449,37 +493,56 @@ const wear = defineStep({
           Uint32Array.from(indices.length > 0 ? indices : other.indices.subarray(0, 3)),
         );
       }
+    /* And what of it is still there, at the edge, goes with this from there on in. */
+    for (const [i, other] of meshes.entries())
+      if (
+        i !== part &&
+        'joints' in other &&
+        other.joints !== undefined &&
+        !NOT_WORN.test(surfaces[i]!.name) &&
+        goesUnder(surfaces[i]!.name)
+      )
+        meshes[i] = holds(other);
     note?.(
       `${name}: ${(own.indices.length / 3).toLocaleString('en')} triangles, and ${gone.toLocaleString('en')} under it are taken out`,
     );
     meshes.push(own);
+    if (band !== undefined) meshes.push(dyed(band, bandColour));
     const plain = surfaces[part]!;
     const called = freeName(model, name);
+    const made = (as: string, color: Triple): DrftMaterial => ({
+      ...plain,
+      name: as,
+      color,
+      specular: 0.5,
+      roughness: 0.88,
+      albedo: -1,
+      normalMap: -1,
+      ormMap: -1,
+      emissiveMap: -1,
+      occlusionStrength: 0,
+      reflectivity: 0,
+      cutout: 0,
+      shade: null,
+      finish: null,
+    });
     return {
       ...model,
       data: [
-        ...keptBody(model.data, body),
+        ...threadsKept(
+          band === undefined
+            ? keptBody(model.data, body)
+            : threadsKept(keptBody(model.data, body), `${called}-bands`, [1, 1]),
+          called,
+          kind === 'belt' ? null : [1, 1],
+        ),
         ...(cloth === undefined ? [] : packCloth(called, cloth)),
       ],
       meshes,
       materials: [
         ...surfaces,
-        {
-          ...plain,
-          name: called,
-          color: colour,
-          specular: 0.5,
-          roughness: 0.88,
-          albedo: -1,
-          normalMap: -1,
-          ormMap: -1,
-          emissiveMap: -1,
-          occlusionStrength: 0,
-          reflectivity: 0,
-          cutout: 0,
-          shade: null,
-          finish: null,
-        },
+        made(called, colour),
+        ...(band === undefined ? [] : [made(`${called}-bands`, bandColour)]),
       ],
     };
   },
@@ -526,6 +589,8 @@ const fit = defineStep({
 
 /** What of somebody is neither skin nor worn. */
 const NOT_WORN = /hair|eye|lash|brow|teeth|mouth|tongue|beard/i;
+/** How far something that is worn goes in under the edge of what is over it, in metres: farther in it is taken out, and comes through nothing. */
+const TUCKED = 0.012;
 /** What is of one piece stays whole, however much of it is under something: a boot in a trouser leg, a glove in a sleeve. */
 const goesUnder = (name: string): boolean =>
   !/shoe|boot|glove|hands|hat|helm|head|belt|armou?r|plate/i.test(name);

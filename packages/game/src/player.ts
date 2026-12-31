@@ -141,6 +141,8 @@ export interface GamePlayerOptions {
   /** Where what follows whoever plays is kept, as `savesFor` answers it. Without one it is `store`, and stays on the device. */
   readonly saves?: KeyValueStore | null;
   readonly log?: (line: LogLine) => void;
+  /** Hears the name of every scene as it opens, the first one too: how far somebody is, for whoever keeps count of that. */
+  readonly onScene?: (name: string) => void;
   /**
    * Where the rooms of a game for several are. Without it such a game is played alone. `code` is the room somebody was
    * invited to, and `link` the address that invites to one.
@@ -547,6 +549,7 @@ export class GamePlayer {
     this.view.replay.stop();
     this.waiting.length = 0;
     this.ending = null;
+    this.options.onScene?.(scene.name || id);
     this.sceneId = id;
     this.seed += 1;
     this.next = null;

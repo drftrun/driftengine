@@ -18,7 +18,7 @@ import type {
   ProjectData,
 } from '@driftengine/game';
 import type { LogLine } from '@driftengine/game/player';
-import { SplashProgress, defaultStore, saySplash } from '@driftengine/core';
+import { SplashProgress, defaultStore, reached, saySplash } from '@driftengine/core';
 import { fillThisPage } from './fill.ts';
 import { Fetching } from './fetching.ts';
 import { Held, ownFolder, roomForBlobs, sweepFolders } from './held.ts';
@@ -138,6 +138,8 @@ async function start(run: CodeRunner | null): Promise<void> {
     /* `?measure=1`: how long frames take and where the graphics card spends them, in a corner. See `measured.ts`. */
     measure: asked.get('measure') === '1',
     rooms: roomsFor(project, thisPage()),
+    /* Which scene somebody got to, for the page that shows the game and keeps count of it. */
+    onScene: (name) => reached(name),
     log: (line: LogLine) => {
       if (line.level === 'error') console.error(line.text);
       else if (line.level === 'warning') console.warn(line.text);

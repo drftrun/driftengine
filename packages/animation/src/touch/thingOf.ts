@@ -92,89 +92,117 @@ export function farFrom(
           else own.push(t);
         }
   }
+  /* Its corners by triangle, one after another: what is asked thousands of times makes nothing. */
+  const three = new Float64Array(count * 9);
+  for (let i = 0; i < count * 3; i += 1)
+    for (let c = 0; c < 3; c += 1) three[i * 3 + c] = p(same[indices[i] as number] as number, c);
   return (x, y, z) => {
     let best = Infinity;
     let side = 1;
-    for (const t of cells.get(
+    const own = cells.get(
       `${Math.floor(x / reach)},${Math.floor(y / reach)},${Math.floor(z / reach)}`,
-    ) ?? []) {
-      const [a, b, d] = [0, 1, 2].map((k) => same[indices[t * 3 + k] as number] as number) as [
-        number,
-        number,
-        number,
-      ];
-      const { far, dx, dy, dz, u, v } = nearestOn(
-        [x, y, z],
-        [p(a, 0), p(a, 1), p(a, 2)],
-        [p(b, 0), p(b, 1), p(b, 2)],
-        [p(d, 0), p(d, 1), p(d, 2)],
-      );
+    );
+    if (own === undefined) return reach;
+    for (let i = 0; i < own.length; i += 1) {
+      const t = own[i] as number;
+      /* No nearer than the plane it lies in. */
+      const o = t * 9;
+      const f = t * 3;
+      const off =
+        (x - (three[o] as number)) * (faces[f] as number) +
+        (y - (three[o + 1] as number)) * (faces[f + 1] as number) +
+        (z - (three[o + 2] as number)) * (faces[f + 2] as number);
+      if (off * off >= best) continue;
+      nearestInto(NEAR, x, y, z, three, o);
+      const far = NEAR[0] as number;
       if (far >= best - 1e-9) continue;
       best = far;
-      const w = 1 - u - v;
-      const isAt = [w, u, v].map((share) => share < 1e-6);
-      let n: ArrayLike<number> = faces.subarray(t * 3, t * 3 + 3);
-      const none = isAt.filter(Boolean).length;
-      const own = [a, b, d];
-      if (none === 2) n = corners.get(own[isAt.indexOf(false)] as number) ?? n;
-      else if (none === 1) {
-        const on = own.filter((_, k) => !isAt[k]);
-        n = edges.get(edgeOf(on[0] as number, on[1] as number)) ?? n;
+      const u = NEAR[4] as number;
+      const v = NEAR[5] as number;
+      const [isA, isB, isD] = [1 - u - v < 1e-6, u < 1e-6, v < 1e-6];
+      const none = (isA ? 1 : 0) + (isB ? 1 : 0) + (isD ? 1 : 0);
+      let n: ArrayLike<number> | undefined;
+      if (none > 0) {
+        const a = same[indices[f] as number] as number;
+        const b = same[indices[f + 1] as number] as number;
+        const d = same[indices[f + 2] as number] as number;
+        if (none === 2) n = corners.get(isA ? (isB ? d : b) : a);
+        else if (none === 1) n = edges.get(isA ? edgeOf(b, d) : isB ? edgeOf(a, d) : edgeOf(a, b));
       }
-      side = dx * (n[0] as number) + dy * (n[1] as number) + dz * (n[2] as number) < 0 ? -1 : 1;
+      const nx = n === undefined ? faces[f] : n[0];
+      const ny = n === undefined ? faces[f + 1] : n[1];
+      const nz = n === undefined ? faces[f + 2] : n[2];
+      side =
+        (NEAR[1] as number) * (nx as number) +
+          (NEAR[2] as number) * (ny as number) +
+          (NEAR[3] as number) * (nz as number) <
+        0
+          ? -1
+          : 1;
     }
     return best === Infinity ? reach : Math.sqrt(best) * side;
   };
 }
 
-type V = readonly [number, number, number];
-/** The place on a triangle that is nearest, as how much of its second and third corner it is, and how far off, squared. */
-function nearestOn(
-  q: V,
-  a: V,
-  b: V,
-  c: V,
-): {
-  readonly far: number;
-  readonly dx: number;
-  readonly dy: number;
-  readonly dz: number;
-  readonly u: number;
-  readonly v: number;
-} {
-  const ab: V = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-  const ac: V = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-  const dot = (x: V, y: V): number => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-  const from = (p: V): V => [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-  const at = (u: number, v: number) => {
-    const [dx, dy, dz] = [
-      q[0] - a[0] - ab[0] * u - ac[0] * v,
-      q[1] - a[1] - ab[1] * u - ac[1] * v,
-      q[2] - a[2] - ab[2] * u - ac[2] * v,
-    ];
-    return { far: dx * dx + dy * dy + dz * dz, dx, dy, dz, u, v };
-  };
-  const [ap, bp, cp] = [from(a), from(b), from(c)];
-  const [d1, d2, d3, d4, d5, d6] = [
-    dot(ab, ap),
-    dot(ac, ap),
-    dot(ab, bp),
-    dot(ac, bp),
-    dot(ab, cp),
-    dot(ac, cp),
-  ];
-  if (d1 <= 0 && d2 <= 0) return at(0, 0);
-  if (d3 >= 0 && d4 <= d3) return at(1, 0);
+/** What `nearestInto` answers: how far off, squared, the way from there to the place that was asked, and how much of the second and third corner it is. */
+export const NEAR = new Float64Array(6);
+
+/** The place on a triangle that is nearest to another, its three corners being nine numbers from `o` on. */
+export function nearestInto(
+  out: Float64Array,
+  x: number,
+  y: number,
+  z: number,
+  p: ArrayLike<number>,
+  o: number,
+): void {
+  const ax = p[o] as number;
+  const ay = p[o + 1] as number;
+  const az = p[o + 2] as number;
+  const bx = (p[o + 3] as number) - ax;
+  const by = (p[o + 4] as number) - ay;
+  const bz = (p[o + 5] as number) - az;
+  const cx = (p[o + 6] as number) - ax;
+  const cy = (p[o + 7] as number) - ay;
+  const cz = (p[o + 8] as number) - az;
+  const px = x - ax;
+  const py = y - ay;
+  const pz = z - az;
+  const d1 = bx * px + by * py + bz * pz;
+  const d2 = cx * px + cy * py + cz * pz;
+  const bb = bx * bx + by * by + bz * bz;
+  const bc = bx * cx + by * cy + bz * cz;
+  const cc = cx * cx + cy * cy + cz * cz;
+  /* From the second corner and from the third the same two, less what lies between. */
+  const d3 = d1 - bb;
+  const d4 = d2 - bc;
+  const d5 = d1 - bc;
+  const d6 = d2 - cc;
   const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(d1 / (d1 - d3), 0);
-  if (d6 >= 0 && d5 <= d6) return at(0, 1);
   const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(0, d2 / (d2 - d6));
   const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    return at(1 - w, w);
+  let u = 0;
+  let v = 0;
+  if (d1 <= 0 && d2 <= 0) u = 0;
+  else if (d3 >= 0 && d4 <= d3) u = 1;
+  else if (vc <= 0 && d1 >= 0 && d3 <= 0) u = d1 / (d1 - d3);
+  else if (d6 >= 0 && d5 <= d6) v = 1;
+  else if (vb <= 0 && d2 >= 0 && d6 <= 0) v = d2 / (d2 - d6);
+  else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    v = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    u = 1 - v;
+  } else {
+    const all = 1 / (va + vb + vc);
+    u = vb * all;
+    v = vc * all;
   }
-  const all = 1 / (va + vb + vc);
-  return at(vb * all, vc * all);
+  const dx = px - bx * u - cx * v;
+  const dy = py - by * u - cy * v;
+  const dz = pz - bz * u - cz * v;
+  out[0] = dx * dx + dy * dy + dz * dz;
+  out[1] = dx;
+  out[2] = dy;
+  out[3] = dz;
+  out[4] = u;
+  out[5] = v;
 }

@@ -97,6 +97,8 @@ export interface Step<F extends Fields = Fields> {
   /** One line, as it stands on its button. */
   readonly title: string;
   readonly about: string;
+  /** It takes long and changes how a model looks from near by, and nothing of its shape: left out where somebody only wants to see the cut. */
+  readonly isSlow?: true;
   readonly fields: F;
   readonly example: Readonly<Record<string, unknown>>;
   run(model: Model, given: Given<F>, hands: ModelHands): Model | Promise<Model>;

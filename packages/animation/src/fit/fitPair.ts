@@ -25,7 +25,9 @@ import { clipOf, framesOf, placesIn } from '../take/frames.ts';
 import { planted } from '../take/planted.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
 import { legsRound } from './legsRound.ts';
+import { armsRound } from './armsRound.ts';
 import { evenElbows, evenHands } from './evenElbows.ts';
+import { FingersOn } from './fingersOn.ts';
 import { LowHands } from './lowHands.ts';
 import { HoldOn } from './pairHold.ts';
 import { PairLegs } from './pairLegs.ts';
@@ -77,7 +79,7 @@ export interface PairOptions {
 /** Two clips that fit each other on these two bodies, and by how much they were off before. */
 export interface PairFitted {
   readonly clips: readonly [AnimationClip, AnimationClip];
-  /** How far each hold was from its place at most while it was wholly there, in metres. */
+  /** How far each hold was from its place, or its palm from the skin there, at most while it was wholly there, in metres. */
   readonly off: readonly number[];
   /** How deep its hand and its forearm were in whom it holds then, at most, in metres: a centimetre is flesh, and three are a hand in somebody. */
   readonly inside: readonly { readonly hand: number; readonly arm: number }[];
@@ -337,7 +339,7 @@ function fitWithin(
       for (const { on, weight, needs: own } of f % wide === 0 ? holding : []) {
         if (weight < 1) continue;
         on.follow();
-        if (isLast) on.remembers();
+        if (isLast) on.off = Math.max(on.off, on.hovers());
         else own[f] = on.wants();
       }
       if (!isLast) continue;
@@ -350,6 +352,7 @@ function fitWithin(
     }
     if (!isLast) grips.forEach(({ on }, i) => on.presses(needs[i] as Float64Array, wide));
   }
+  laysFingers(both, grips, { count, rate, ease, wide }, poseBoth);
   for (const one of lands) one.aims(poseBoth, rate);
   for (let f = 0; f < count && lands.length > 0; f += 1) {
     const now = f / rate;
@@ -372,6 +375,20 @@ function fitWithin(
     );
     evenElbows(side, turns, count, rate, stands);
   });
+  /* An arm that holds nobody and strikes nobody goes round whom it would go through. The last of all: evened after it, it was back in them. */
+  armsRound(
+    both,
+    { count, ease: Math.round(BEFORE * rate), rate },
+    (by, hand, f) =>
+      !grips.some(
+        ({ on: { hold }, starts, ends }) =>
+          hold.by === by &&
+          hold.hand === hand &&
+          f / rate > starts - ease &&
+          f / rate < ends + ease,
+      ) && !lands.some((one) => one.isWith(by, hand, f / rate)),
+    poseBoth,
+  );
   for (let f = 0; f < count && grips.length === 0; f += 1) {
     poseBoth(f);
     told();
@@ -461,6 +478,47 @@ class Reach implements Holding {
     }
     return held.map((x, c) => x - (shoulder[c] as number)) as unknown as [number, number, number];
   };
+}
+interface Grip {
+  readonly on: HoldOn;
+  readonly starts: number;
+  readonly ends: number;
+}
+/** The fingers of every hand that holds laid on whom it holds, one by one, and then how deep that hand and its arm are in them. */
+function laysFingers(
+  both: readonly [Side, Side],
+  grips: readonly Grip[],
+  { count, rate, ease, wide }: { count: number; rate: number; ease: number; wide: number },
+  poseBoth: (picture: number) => void,
+): void {
+  for (const { on, starts, ends } of grips) {
+    const { mine, other, hold } = on;
+    const side = both[hold.by];
+    const hand = jointOf(side.joints, side.person[hold.hand].hand);
+    const fingers = new FingersOn(mine, other, on.theirs, hand, count);
+    const isWhole = (f: number): boolean => f / rate >= starts && f / rate <= ends;
+    for (let f = 0; f < count; f += 1) {
+      if (f % wide !== 0 || !isWhole(f)) continue;
+      poseBoth(f);
+      fingers.asks(f);
+    }
+    fingers.settles(wide);
+    for (let f = 0; f < count; f += 1) {
+      const now = f / rate;
+      const weight = Math.min(
+        ease3((now - starts + ease) / ease),
+        ease3((ends + ease - now) / ease),
+      );
+      if (weight <= 0) continue;
+      poseBoth(f);
+      fingers.lays(side.pose, f, weight);
+      side.frames.turns.set(side.pose.rotation, f * side.joints.length * 4);
+      if (f % wide !== 0 || !isWhole(f)) continue;
+      side.skeleton.applyPose(side.pose);
+      on.follow();
+      on.remembers();
+    }
+  }
 }
 /** Where a joint of somebody is in the room. */
 function placed({ skeleton: { world }, at }: Side, joint: number): [number, number, number] {

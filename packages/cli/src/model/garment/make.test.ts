@@ -6,7 +6,7 @@ import { beforeAll, expect, test } from 'vitest';
 import { PEOPLE_STEPS } from '../people.ts';
 import { done } from '../steps.ts';
 import type { Model } from '../step.ts';
-import { rimsOf } from './cut.ts';
+import { rimsOf, sheetOf } from './cut.ts';
 import { reachOf } from './over.ts';
 
 /** Somebody real and bare. One is enough: they are made once. */
@@ -190,4 +190,94 @@ test('WHOEVER WEARS IT IS SOLID THOUGH THE SKIN UNDER IT IS CUT AWAY, two garmen
   }
   expect(Math.abs(litresOf(cut) / litresOf(whole) - 1)).toBeLessThan(0.05);
   expect(said).toEqual([]);
+}, 60_000);
+
+/** How far down it is open behind and before, from how high the neck's joint is: where the edge of it crosses the middle of the body. */
+const openings = (
+  model: Model,
+  name: string,
+  neck: number,
+): readonly [behind: number, before: number] => {
+  /* Joined by where they are: cloth is cut apart where its threads go another way. */
+  const { positions, indices } = sheetOf(partOf(model, name));
+  const rim = rimsOf({ indices })
+    .map((one) => [...one].map((v) => [0, 1, 2].map((c) => positions[v * 3 + c]!)))
+    .reduce((a, b) =>
+      Math.min(...a.map((q) => q[1]!)) > Math.min(...b.map((q) => q[1]!)) ? a : b,
+    );
+  const middle = rim.filter(([x]) => Math.abs(x!) < 0.02);
+  const zs = middle.map(([, , z]) => z!);
+  const between = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const low = (of: readonly number[][]): number => neck - Math.min(...of.map((q) => q[1]!));
+  return [
+    low(middle.filter(([, , z]) => z! < between)),
+    low(middle.filter(([, , z]) => z! >= between)),
+  ];
+};
+/** The same person with the bone of their neck so far back, where a spine is, and not a hair of their skin moved. */
+const withNeckBack = (model: Model, by: number): Model => {
+  const skin = model.skins![0]!;
+  const j = skin.joints.findIndex(({ name }) => name === 'neck');
+  const inverseBind = skin.inverseBind.slice();
+  /* The inverse of a bind that is `by` farther back: what it takes a place to is so much farther ahead. */
+  for (let r = 0; r < 3; r += 1)
+    inverseBind[j * 16 + 12 + r] =
+      inverseBind[j * 16 + 12 + r]! + inverseBind[j * 16 + 8 + r]! * by;
+  return { ...model, skins: [{ ...skin, inverseBind }] };
+};
+
+test('A NECK IS OPEN ROUND THE NECK AND NOT ROUND ITS BONE, which on many bodies lies in the spine: it was a deep V behind and shut before', async () => {
+  const skin = bare.skins![0]!;
+  const j = skin.joints.findIndex(({ name }) => name === 'neck');
+  const height = -skin.inverseBind[j * 16 + 13]!;
+  const was = openings(await done(bare, shirt, hands), 'shirt', height);
+  for (const by of [0.02, 0.035]) {
+    const is = openings(await done(withNeckBack(bare, by), shirt, hands), 'shirt', height);
+    expect(Math.abs(is[0] - was[0]), `behind, ${by} back`).toBeLessThan(0.006);
+    expect(Math.abs(is[1] - was[1]), `before, ${by} back`).toBeLessThan(0.006);
+  }
+});
+
+test('and it may be open less behind than before, as a tailor cuts it', async () => {
+  const skin = bare.skins![0]!;
+  const height = -skin.inverseBind[skin.joints.findIndex(({ name }) => name === 'neck') * 16 + 13]!;
+  const same = openings(await done(bare, shirt, hands), 'shirt', height);
+  const cut = openings(
+    await done(bare, { ...shirt, neck: 0.06, neckBehind: 0.015 }, hands),
+    'shirt',
+    height,
+  );
+  expect(cut[0]).toBeLessThan(same[0] - 0.008);
+  expect(cut[1]).toBeGreaterThan(same[1] + 0.008);
+});
+
+test('BANDS ARE A PART BY THEMSELVES, as wide as they were asked for, and both together are the garment that has none', async () => {
+  const plain = await done(bare, { ...shirt, room: 0.012 }, hands);
+  const model = await done(
+    bare,
+    { ...shirt, room: 0.012, bands: 0.05, bandColour: '#ffffff' },
+    hands,
+  );
+  const [own, bands, whole] = [
+    partOf(model, 'shirt'),
+    partOf(model, 'shirt-bands'),
+    partOf(plain, 'shirt'),
+  ];
+  /* Down to where it was asked for, and what is over the band ends five centimetres higher. */
+  expect(heights(bands)[0]).toBeCloseTo(heights(whole)[0], 2);
+  expect(heights(own)[0] - heights(bands)[0]).toBeCloseTo(0.05, 2);
+  expect(bands.colors[0]).toBeCloseTo(1, 5);
+  expect(own.colors[0]).toBeLessThan(0.1);
+  /* No gap between the two: every corner on the line is a corner of both. */
+  const line = (of: MeshData): Set<string> => {
+    const out = new Set<string>();
+    const low = heights(own)[0];
+    for (const v of of.indices)
+      if (Math.abs(of.positions[v * 3 + 1]! - low) < 1e-4 && Math.abs(of.positions[v * 3]!) < 0.2)
+        out.add([0, 1, 2].map((c) => Math.round(of.positions[v * 3 + c]! * 1e4)).join());
+    return out;
+  };
+  const [a, b] = [line(own), line(bands)];
+  expect(a.size).toBeGreaterThan(20);
+  expect([...a].filter((one) => !b.has(one))).toEqual([]);
 }, 60_000);

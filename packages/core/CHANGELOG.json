@@ -1,5 +1,96 @@
 [
   {
+    "version": "4.35.2",
+    "date": "2026-12-31",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "The neck of a top from `driftengine model` is open as far from the neck itself all round. It was cut by a ball about the neck's bone, and on a body whose bone lies in the spine that was a deep V behind and nearly shut before, with the shoulders bare in a straight line. The neck is measured now, and `neck` is how far from its skin the edge runs, behind, before and over the shoulders. A garment that was made before is as it was until it is made again.",
+        "short": "The neck of a sweater from `driftengine model` is even all round, where it was a deep V behind on some bodies."
+      },
+      {
+        "kind": "added",
+        "text": "`neckBehind` in the `wear` step says how far a neck is open behind, where that is less than before or more: a tailor cuts a back higher.",
+        "short": "`neckBehind` in the `wear` step: a back that is cut higher than the front."
+      },
+      {
+        "kind": "added",
+        "text": "`endSplash()` takes the engine's plate down at once, and none comes up with the renderer: for a game that draws a loading screen of its own, which knows what it waits for. The plate covered that until the game's first frame, which on a slow machine is most of the wait. It goes for a page's own plate as well, such as the one a delivered game is downloaded behind.",
+        "short": "`endSplash`: a game with a loading screen of its own shows it from the moment its program runs."
+      },
+      {
+        "kind": "fixed",
+        "text": "A hand that holds in `fitPair` lies on whom it holds with its palm, and then each of its fingers is closed round them by itself, side by side with the others. It was lifted until the deepest of its fingertips was out of them, so a hand that had been recorded half closed hung two to four centimetres in the air. `off` told nought for it, as it was measured to where the hand was sent; now it says how far a palm is from their skin as well. While a hand holds, its fingers are laid on and no longer as they were recorded.",
+        "short": "A hand that holds somebody lies on them with its palm, and its fingers close round them; it hung two to four centimetres off, and nothing said so."
+      },
+      {
+        "kind": "fixed",
+        "text": "An arm that neither holds nor strikes goes round whom it would go through. `fitPair` kept it off a picture at a time and evened that over afterwards, which put it back in, and in a fast throw a forearm was nine centimetres in a back for three pictures. The whole time it would be in somebody is looked at beforehand and it is swung aside as cheaply as goes, no faster than it was recorded.",
+        "short": "A free arm of two people who are fitted to each other goes round the other one, where a forearm went through a back for some pictures."
+      },
+      {
+        "kind": "changed",
+        "text": "`fitPair` with `drawn` skins takes about a third of the time it took. Nearly all of it was the skin of whoever is held laid out anew for every question, of which only the places change and never the triangles. How far a place is from a surface, `farFrom`, answers the same and is about twenty times as fast, which cutting clothes and laying hair have as well.",
+        "short": "Two people drawn by their skins are fitted to each other in about a third of the time."
+      },
+      {
+        "kind": "fixed",
+        "text": "Clothes that `driftengine model` cuts do not tear under an arm that is lifted. On somebody broad the inside of an arm lies a little in the ribs as they were built, and cloth there was pushed up to eleven centimetres into the chest, from where it came out in splinters. Threads that were gathered to half a millimetre had ends that went different ways. And with four bones to a corner one left out the arm and the next the ribs. No cloth is farther from its skin than it has room now, threads are held alike by how long they are, and a corner has up to eight bones where it needs them, in `joints2` and `weights2`. Make a garment again to have it.",
+        "short": "Clothes made by `wear` no longer tear under an arm that is lifted, and none of their cloth stands out in splinters."
+      },
+      {
+        "kind": "fixed",
+        "text": "What is worn under the edge of something else goes with that edge: a sweater in a pair of trousers, trousers under a coat. It came through a waistband by more than a centimetre as somebody bent. It is held as the cloth it lies against, goes over to its own bones within six centimetres, and ends a good centimetre in. The lining that is folded in behind an edge goes with the cloth it lies behind, and no longer comes through where a back is hollow.",
+        "short": "A sweater tucked into trousers stays in them: it goes with the waistband, where it came through it as soon as somebody bent."
+      },
+      {
+        "kind": "changed",
+        "text": "The waist of a skirt lies on whoever wears it all the way round. It was as far out as they reach in each direction, which is off an oval nearly everywhere, and stood off both sides like the rim of a pot. `room` begins below the waist now.",
+        "short": "The waist of a skirt lies on whoever wears it, and its room begins below that."
+      },
+      {
+        "kind": "added",
+        "text": "`bands` in the `wear` step is how wide a band there is at the neck, the hem and the cuffs of a top, or at the waist of trousers and a skirt. It is a part by itself, named after the garment, dyed with `bandColour`, and the cloth over it stands out a little as it does over a cuff.",
+        "short": "`bands` of `wear`: a ribbed neck, hem and cuffs, or a waistband, as a part with a colour and a fabric of its own."
+      },
+      {
+        "kind": "added",
+        "text": "Three fabrics in their real size, `knit`, `rib` and `twill`, for the `pattern` step, `driftengine texture` and the surfaces of a game made of files. On clothes a pattern runs round the trunk, along arms and legs and out from the neck, with no break at the sides, and what is finer than a texel is its mean and makes no rings.",
+        "short": "Fabrics in their real size: `knit`, `rib` and `twill`, running round whoever wears them with no break at the sides."
+      },
+      {
+        "kind": "added",
+        "text": "`gathers` in the `drape` step is how much longer sleeves or legs are sewn over their cuffs, for sleeves that are pushed up and trousers gathered at the ankle. `seams` draws the lines a garment is sewn by: down both sides, over the shoulders, round the armholes and through the fork.",
+        "short": "`gathers` and `seams` of `drape`: sleeves pushed up or trousers gathered at the ankle, and the lines a garment is sewn by."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine model --quick` goes through a recipe without the steps that take long and change no shape, which are folds and baked light, to look at the rest first.",
+        "short": "`driftengine model --quick`: a recipe without its folds and baked light, to look at the cut in a fraction of the time."
+      },
+      {
+        "kind": "changed",
+        "text": "`driftengine worn` tells of two garments that go through each other, and which through which. Its pictures are of the place itself, from near by and from where nothing is before it. It counts threads shorter than twelve millimetres, which it left out and which tear first, so its numbers for a model that was made before are higher. A skirt that swings by itself in the game is not asked by its bones any more.",
+        "short": "`driftengine worn` tells what is worn through what, sees the shortest threads tear, and its pictures show the place itself."
+      },
+      {
+        "kind": "added",
+        "text": "`reached('Chapter 2', 0.25)` tells the page that shows a game in a frame where somebody got to, by a name to read later and how much of the game that is. It is sent once for each place, says nothing about who plays, and where nobody holds the game nothing happens. A game made of files says its scenes by itself, through `onScene` of its player, and the game that `npm create @driftengine` begins with says its orbs.",
+        "short": "`reached`: tells the page that shows a game how far somebody got, so that you can see where people stop."
+      }
+    ]
+  },
+  {
     "version": "4.35.1",
     "date": "2026-12-31",
     "packages": [

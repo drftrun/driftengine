@@ -71,6 +71,7 @@ export function body({
   apart = 0.04,
   isRound = false,
   wears = [],
+  hasFingers = false,
 }: {
   hips?: number;
   belly?: number;
@@ -78,8 +79,9 @@ export function body({
   apart?: number;
   isRound?: boolean;
   wears?: readonly WornThing[];
+  /** Whether their fingers have a body. A hand ends at its knuckles unless said. */
+  hasFingers?: boolean;
 } = {}) {
-  type Box = readonly [middle: readonly number[], half: readonly number[], joint: number];
   const between = (a: string, b: string, wide: number, deep: number, share = 0.5): Box => {
     const [p, q] = [a, b].map((name) => AT.subarray(of(name) * 3, of(name) * 3 + 3)) as [
       Float32Array,
@@ -116,6 +118,7 @@ export function body({
           between(`${side}UpperArm`, `${side}Forearm`, 0.035, 0.04, 0.55),
           between(`${side}Forearm`, `${side}Hand`, 0.03, 0.03),
           between(`${side}Hand`, `${side}Fingers`, 0.015, 0.04),
+          ...(hasFingers ? [fingersOf(side)] : []),
           [
             [((hips + apart) / 2) * s, 0.67, 0.025],
             [(hips - apart) / 2, 0.19, 0.075],
@@ -131,7 +134,7 @@ export function body({
   const skeleton = new Skeleton(JOINTS, BIND);
   const limits = new JointLimits(JOINTS, REST, personLimits(JOINTS, REST, PARTS));
   /* Baked once for each build there is, and a touch of their own for everybody: it remembers how their hands lie. */
-  const key = JSON.stringify([hips, belly, chest, apart, isRound, wears]);
+  const key = JSON.stringify([hips, belly, chest, apart, isRound, wears, hasFingers]);
   const solid =
     SOLIDS.get(key) ??
     bakeSolid([built(mesh), ...(wears.length > 0 ? [wornThings(JOINTS, REST, wears)] : [])], {
@@ -141,6 +144,14 @@ export function body({
   const touch = new BodyTouch(skeleton, solid, personHands(JOINTS, REST, PARTS), { limits });
   return { skeleton, touch, limits };
 }
+
+type Box = readonly [middle: readonly number[], half: readonly number[], joint: number];
+/** Eight centimetres of fingers on from a hand that hangs, all four as one. */
+const fingersOf = (side: 'left' | 'right'): Box => {
+  const j = of(`${side}Fingers`);
+  const [x = 0, y = 0, z = 0] = AT.subarray(j * 3, j * 3 + 3);
+  return [[x, y - 0.04, z], [0.009, 0.04, 0.035], j];
+};
 
 /** A clip of poses that somebody works out, so many a second. */
 export function clipOf(

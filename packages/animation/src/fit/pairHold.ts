@@ -27,7 +27,7 @@ import type { Ground, Points } from '../touch/ground.ts';
 import { FAR } from '../touch/solid.ts';
 import { DrawnSkin } from './drawnSkin.ts';
 import type { PairHold } from './fitPair.ts';
-import { MANY, farsOf, follows } from './inOther.ts';
+import { MANY, farsOf, follows, NOWHERE } from './inOther.ts';
 
 /** One of the two as they are in a picture: their pose, and where they stand as a matrix. */
 export interface Posed {
@@ -54,10 +54,23 @@ const M = mat4.create();
 const FARS = new Float64Array(MANY);
 
 /** What each is worth, in metres of being wrong: a hand deeper than flesh gives, one that is off them, an arm that is in them, an upper arm, how short a hand is, a place that is another one, and an elbow that does not hang. */
-const COSTS = { deep: 1.6, gap: 1.3, arm: 4, upper: 0.7, short: 6, place: 0.2, lifted: 0.02 };
+const COSTS = {
+  deep: 1.6,
+  fingers: 1,
+  gap: 1.3,
+  arm: 4,
+  upper: 0.7,
+  short: 6,
+  place: 0.2,
+  lifted: 0.02,
+};
 /** How far up fingers go for each metre along, that go on from their forearm. */
 const UPWARD = 0.35;
 const [PRESSED, OFF, TOUCHES, LEANS] = [0.01, 0.006, 0.008, 0.03];
+/** So far in them a finger may be as a place is looked for, in metres: it is laid on them after, and bent back for that. */
+const GIVES = 0.03;
+/** As deep as this the beginning of a finger may be, how far that is from the middle of a palm, in metres, and how far a hand is tilted for it at the most. */
+const [ROOTS, LONG, TILTS] = [0.006, 0.075, 0.7];
 /** How far the skin of a hand that holds is pressed into theirs, in metres: less hovers, and more is in them. */
 const PRESS = 0.003;
 /** Which way an elbow hangs, out to its own side, up and ahead. */
@@ -84,6 +97,7 @@ export class HoldOn {
   readonly inside: Inside = { hand: -1, arm: -1, gap: 0 };
   /** Both as they are drawn, where that is told. */
   private readonly drawn: DrawnSkin | null;
+  private readonly drawnPalm: DrawnSkin | null;
   private readonly drawnArm: DrawnSkin | null;
   private readonly arm: ArmReach;
   private readonly turned: HandTurn;
@@ -93,9 +107,13 @@ export class HoldOn {
   private readonly there: Pose;
   private readonly ground: Ground;
   /** The parts of them it is on, and all of them: an arm of theirs that hangs is in the way of one that comes round it. */
-  private readonly theirs: Uint8Array;
+  readonly theirs: Uint8Array;
   private readonly all: Uint8Array;
   private readonly hand: Points;
+  /** The hand without its fingers, which is what lies on them: those are laid on one by one after (`FingersOn`). */
+  private readonly flat: Points;
+  /** Where each finger begins: as deep as those are in them, the hand is tilted. */
+  private readonly roots: readonly Points[];
   private readonly lower: Points;
   private readonly upper: Points;
   private readonly palm: Points;
@@ -105,6 +123,7 @@ export class HoldOn {
   private elbow: V = ELBOWS[0] as V;
   /** How far out of their skin the middle of its palm is for all of that hand to be on it: as it was chosen, and for each picture once that is known. */
   private lifted = 0;
+  private tilted = 0;
   private lifts: Float64Array | null = null;
 
   constructor(
@@ -147,6 +166,10 @@ export class HoldOn {
       all((j) => under(mine, j, tip)),
       60,
     );
+    this.flat = pointsOf(solid, new Set([tip]), 60);
+    this.roots = joints.flatMap(({ parent }, j) =>
+      parent === tip && solid.joints.includes(j) ? [pointsOf(solid, new Set([j]), 24)] : [],
+    );
     this.lower = pointsOf(
       solid,
       all((j) => under(mine, j, mid) && !under(mine, j, tip)),
@@ -161,6 +184,7 @@ export class HoldOn {
         ? null
         : new DrawnSkin(mine, mine.drawn, other, other.drawn, is, near);
     this.drawn = seen((joint) => under(mine, joint, tip), 0.14);
+    this.drawnPalm = seen((joint) => joint === tip, 0.14);
     this.drawnArm = seen((joint) => under(mine, joint, mid) && !under(mine, joint, tip), 0.2);
     /* On an arm of theirs it is on that arm and on nothing behind it; on anything else their arms are not it. */
     const on = jointOf(other.skeleton.joints, hold.on);
@@ -185,15 +209,17 @@ export class HoldOn {
     );
     const middle = pictures[pictures.length >> 1] as number;
     /* In or out until its palm is on them: how thick the hand is and what they wear is not known before. */
-    const settle = (): void => {
-      for (let k = 0; k < 4; k += 1) {
+    const settle = (mayTilt = false): void => {
+      this.tilted = 0;
+      for (let k = 0; k < 6; k += 1) {
         poseAt(middle);
         this.follow();
         this.reach(1, 1 / 60, true);
-        const { hand, gap } = this.measure();
-        const by = hand > PRESSED ? hand - PRESSED / 2 : gap > OFF ? -(gap - OFF / 2) : 0;
+        const { flat, gap } = this.measure();
+        const isTilted = mayTilt && this.tilts();
+        const by = flat > PRESSED ? flat - PRESSED / 2 : gap > OFF ? -(gap - OFF / 2) : 0;
         if (this.hold.fingers === undefined) this.points();
-        else if (by === 0) return;
+        else if (by === 0 && !isTilted) return;
         this.lifted = Math.max(-0.05, Math.min(0.05, this.lifted + by));
       }
     };
@@ -247,10 +273,60 @@ export class HoldOn {
     this.place = best.place;
     this.elbow = best.elbow;
     settle();
+    /* Tilted out of them where its fingers begin in them, if it lies better for that through all of the hold and not in the middle of it alone. */
+    const lies = (): number =>
+      pictures.reduce((sum, picture) => {
+        poseAt(picture);
+        this.follow();
+        return sum + COSTS.short * this.reach(1, 1 / 60, true) + this.uneven();
+      }, 0);
+    const flat = { place: this.place, lifted: this.lifted, costs: lies() };
+    settle(true);
+    if (this.tilted > 0 && lies() >= flat.costs)
+      [this.place, this.lifted] = [flat.place, flat.lifted];
     this.arm.forget();
     this.off = 0;
     this.inside.hand = this.inside.arm = -1;
     this.inside.gap = 0;
+  }
+
+  /**
+   * The hand tilted out of them where its fingers begin deep in them with its palm on their skin: on a thigh beside the other, on a shoulder that rises to a neck. Whether it was. **By the
+   * second deepest of them**, since a thumb goes another way.
+   */
+  private tilts(): boolean {
+    const { place, roots } = this;
+    if (place === null || roots.length === 0) return false;
+    const by = Math.min(Math.atan((this.rootsDeep() - ROOTS) / LONG), TILTS - this.tilted);
+    if (by < 0.02) return false;
+    this.tilted += by;
+    const [s, c] = [Math.sin(by), Math.cos(by)];
+    const { out, fingers } = place;
+    this.place = {
+      ...place,
+      fingers: unit(fingers.map((x, k) => x * c + (out[k] as number) * s) as V),
+      out: unit(out.map((x, k) => x * c - (fingers[k] as number) * s) as V),
+    };
+    return true;
+  }
+
+  /** How deep its fingers begin in them, by the second deepest of them, in metres and less than nought where they are off them. */
+  private rootsDeep(): number {
+    const deeps = this.roots.map((points) => {
+      this.farOf(points, this.theirs);
+      let most = -1;
+      for (let i = 0; i < points.count; i += 1) most = Math.max(most, -(FARS[i] as number));
+      return most;
+    });
+    deeps.sort((a, b) => b - a);
+    return deeps[1] ?? deeps[0] ?? 0;
+  }
+
+  /** How far a hand is from lying flat on them, in metres: its palm in them or off them, and where its fingers begin. */
+  private uneven(): number {
+    const { flat, gap } = this.measure();
+    const roots = this.roots.length === 0 ? 0 : this.rootsDeep() - ROOTS;
+    return Math.max(0, flat - PRESSED) + Math.max(0, gap - OFF) + Math.abs(roots);
   }
 
   /** Its fingers on from its forearm along their skin and a little up, where nobody said which way: held straight up a hand that comes round from the side is bent at the wrist by half of what it goes. */
@@ -296,20 +372,27 @@ export class HoldOn {
     });
   }
 
-  /** How much farther out its palm is to be, from how deep the skin of that hand is in what it holds now: less than nought where it hovers. **Of that and of no arm of theirs**, whose shoulder is told as it was with the arm held out, and a hand was lifted off a back for it. */
+  /** How much farther out its palm is to be, from how deep the skin of that palm is in what it holds now: less than nought where it hovers. **Of the palm and not of the fingers**, or a hand is held off a chest by the tip of one, with all the rest of it in the air. **Of that and of no arm of theirs**, whose shoulder is told as it was with the arm held out, and a hand was lifted off a back for it. */
   wants(): number {
-    const seen = this.drawn?.deep();
+    const seen = this.drawnPalm?.deep();
     if (seen !== null && seen !== undefined) return seen - PRESS;
-    this.farOf(this.hand, this.theirs);
+    this.farOf(this.flat, this.theirs);
     let most = -Infinity;
-    for (let i = 0; i < this.hand.count; i += 1) most = Math.max(most, -(FARS[i] as number));
-    return most - PRESS;
+    for (let i = 0; i < this.flat.count; i += 1) most = Math.max(most, -(FARS[i] as number));
+    /* Near nothing of them, which is not how far: pressed in by all there is it went through a thigh. */
+    return most <= -NOWHERE ? 0 : most - PRESS;
   }
 
   /** Take what of them is drawn near this hand and this arm, as both are posed now. */
   sees(): void {
     this.drawn?.choose();
+    this.drawnPalm?.choose();
     this.drawnArm?.choose();
+  }
+
+  /** How far its palm is from their skin now, in metres, and 0 where it is on it or in it. */
+  hovers(): number {
+    return Math.max(0, -(this.wants() + PRESS));
   }
 
   /** Remember how deep the hand and the forearm are now where that is more than ever before: by what is drawn, where that is told. */
@@ -373,7 +456,7 @@ export class HoldOn {
   }
 
   /** How deep the hand and the forearm are in them now, and how far its palm is from them. */
-  measure(): Inside & { upper: number; share: number } {
+  measure(): Inside & { upper: number; share: number; flat: number } {
     let share = 0;
     const deep = (points: Points, much?: number): number => {
       let most = -1;
@@ -394,6 +477,7 @@ export class HoldOn {
     const inArm = share;
     return {
       hand,
+      flat: deep(this.flat),
       arm,
       gap: Math.max(0, gap === Infinity ? 0.05 : gap),
       upper: deep(this.upper),
@@ -402,10 +486,11 @@ export class HoldOn {
   }
 
   private wrong(short: number): number {
-    const { hand, arm, gap, upper, share } = this.measure();
+    const { hand, flat, arm, gap, upper, share } = this.measure();
     return (
       COSTS.short * short +
-      COSTS.deep * Math.max(0, hand - PRESSED) +
+      COSTS.deep * Math.max(0, flat - PRESSED) +
+      COSTS.fingers * Math.max(0, hand - GIVES) +
       COSTS.gap * Math.max(0, gap - OFF) +
       COSTS.arm * Math.max(0, arm - TOUCHES) +
       0.05 * share +
