@@ -24,6 +24,7 @@ import { locksOf, skullOf } from './locks.ts';
 import type { Fineness } from './hair.ts';
 import type { PersonFile } from './file.ts';
 import { doesOf } from './does.ts';
+import { laidOver } from './belt.ts';
 import { amountsOf, dice, facing, mixed, stanceOf, stood } from './shape.ts';
 
 type Colour = [number, number, number];
@@ -131,6 +132,17 @@ const IRIS = 0.415;
 function rooted(scalp: number): number {
   const t = Math.min(1, Math.max(0, (scalp - ROOTS + 0.06) / 0.26));
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * How much of a lip's colour a place has, of how much of a lip it is. The points of a face are three millimetres apart there, so what is half a lip between two of them
+ * was the colour half the way over the skin round a mouth: a stain, and on dark skin the first thing seen. It ends where the lip does instead. `past` is how far the
+ * place is out past where the lips part, 1 at the end of the fold there, which is skin.
+ */
+export function lipColour(lip: number, past: number): number {
+  const t = Math.min(1, Math.max(0, (lip - 0.45) / 0.5));
+  const u = Math.min(1, Math.max(0, past / 0.6));
+  return t * t * (3 - 2 * t) * (1 - u * u * (3 - 2 * u));
 }
 
 /**
@@ -265,6 +277,8 @@ export function realFigureOf(
 ): Figure {
   const amounts = amountsOf(look, file.head.ways);
   const stance = stanceOf(file, look, amounts);
+  /* How large they are, where the one everything was made on is 1. */
+  const size = stance.takes[JOINTS.indexOf('head') * 12] as number;
   const [joints, weights] = [file.whole('joints'), file.whole('weights')];
   const points = mixed(file, amounts);
   stood(points, joints, weights, stance);
@@ -321,10 +335,23 @@ export function realFigureOf(
     const shin = ['left', 'right'].map((side) => stance.names.indexOf(`${side}LowerLeg`));
     followLegs(
       { points: coat.points, joints: coat.own, weights: coat.share, stays: beltOf(file) },
-      [{ points, joints, weights }],
+      [
+        { points, joints, weights },
+        /* And what is over them under it: trousers are a centimetre of a leg. */
+        ...worn
+          .filter(({ zone }) => zone === 'bottoms')
+          .map((one) => ({ points: one.points, joints: one.own, weights: one.share })),
+      ],
       stance.at[0] as readonly [number, number, number],
+      (stance.at[thigh[0] as number] as readonly [number, number, number])[1],
       (j) => (j === 0 || thigh.includes(j) ? j : (thigh[shin.indexOf(j)] ?? -1)),
     );
+  }
+  /* After that, since what is under a belt goes with it and not with a leg. */
+  for (const { piece, points: places, normals: faces, corners, own, share } of worn) {
+    if (piece !== 'coat') continue;
+    laidOver({ points: places, corners, joints: own, weights: share }, beltOf(file), 0.003 * size);
+    faces.set(facing(places, corners));
   }
   worn.forEach((under, i) => {
     for (const over of worn.slice(i + 1))
@@ -412,6 +439,31 @@ export function realFigureOf(
     }
     return Math.max(0, 1 - near / wide);
   };
+  /* Where their lips part on either side, and from there to the end of the fold: see `lipColour`. */
+  const folds = [
+    [60, 48],
+    [64, 54],
+  ].map(([part, end]) => {
+    const [a, b] = [part, end].map((k) => (file.head.marks[k as number] as number) * 3) as [
+      number,
+      number,
+    ];
+    return {
+      from: a,
+      way: [0, 1, 2].map((c) => (points[b + c] as number) - (points[a + c] as number)),
+    };
+  });
+  const pastLips = (i: number): number =>
+    Math.max(
+      ...folds.map(({ from, way }) => {
+        const [x, y, z] = way as [number, number, number];
+        const on =
+          x * ((points[i * 3] as number) - (points[from] as number)) +
+          y * ((points[i * 3 + 1] as number) - (points[from + 1] as number)) +
+          z * ((points[i * 3 + 2] as number) - (points[from + 2] as number));
+        return on / (x * x + y * y + z * z);
+      }),
+    );
   const uvs = file.real('uv');
   const tone = dice(7);
   const grain = Float32Array.from(open, () => tone() - 0.5);
@@ -430,7 +482,8 @@ export function realFigureOf(
       paint: (i) => {
         let c = mix(skin, red, (blood[i] as number) * 0.8);
         const lip = lips[i] as number;
-        c = mix(c, mouth, lip * (0.72 + 0.28 * made_up));
+        const coloured = lip > 0 ? lipColour(lip, pastLips(i)) : 0;
+        c = mix(c, mouth, coloured * (0.72 + 0.28 * made_up));
         const stubble = (beard[i] as number) * (look.beard ? 0.66 : 0.1 * (1 - made_up));
         c = mix(c, hair, stubble);
         c = mix(c, hair, browed(i) * 0.5);
@@ -441,7 +494,7 @@ export function realFigureOf(
         const own = shut * (1 + (grain[i] as number) * 0.05);
         const rough =
           0.56 -
-          0.2 * lip +
+          0.2 * coloured +
           0.44 * Math.max(stubble * 0.68, rooted(scalp[i] as number) * under) +
           0.3 * (inside[i] as number);
         /* What light goes into comes back redder where it is shut in, and never grey. */
@@ -494,7 +547,6 @@ export function realFigureOf(
   const made = body(fineness, 0);
 
   /* ------------------------------------------------------------------ eyes */
-  const size = stance.takes[JOINTS.indexOf('head') * 12] as number;
   const ball =
     (file.head.ball.male + (file.head.ball.female - file.head.ball.male) * look.figure) *
     size *

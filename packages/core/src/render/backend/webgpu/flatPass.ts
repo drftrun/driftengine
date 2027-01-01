@@ -405,6 +405,11 @@ function flatFragmentConstants(
       constants[String(id)] = reflectionSurface ? 1 : 0;
       continue;
     }
+    /* The card's, and no draw's: see `PipelineCache.readsFours`. */
+    if (name === 'SUN_FOURS') {
+      constants[String(id)] = cache.readsFours ? 1 : 0;
+      continue;
+    }
     /* What this draw does without, from its key: see `flat/lean.ts`. Nothing, for a whole pipeline. */
     const without = lean !== null && leanSwitch(lean, name) === false;
     const isTheScenes = name in cache.litSwitches;

@@ -116,6 +116,40 @@ test('the corpus actually shrinks, or this is doing nothing', () => {
   expect(after).toBeLessThan(before * 0.8);
 });
 
+test('WHAT STOOD BEFORE A LINE OF A SHADER LEAVES TOO, and what an interpolation says stays as it was', () => {
+  const source = [
+    'export const S = `#version 300 es',
+    '',
+    '  #define ON 1',
+    'void main() {',
+    '    float a = ${',
+    '      [1, 2].join()',
+    '    };',
+    '',
+    '\t\tif (a > 1.0)',
+    '      a = 1.0;',
+    '}`;',
+    'if (S) {',
+    '  run(S);',
+    '}',
+  ];
+  const stripped = stripShaderComments(source.join('\n'));
+  expect(stripped.split('\n')).toEqual([
+    'export const S = `#version 300 es',
+    '#define ON 1',
+    'void main() {',
+    'float a = ${',
+    '      [1, 2].join()',
+    '    };',
+    'if (a > 1.0)',
+    'a = 1.0;',
+    '}`;',
+    'if (S) {',
+    '  run(S);',
+    '}',
+  ]);
+});
+
 test('a comment carrying an interpolation is left alone', () => {
   /*
    * Nothing in the engine writes one. If something ever does, removing it deletes a value
@@ -150,7 +184,7 @@ test('A LINE COMMENT QUOTING AN IDENTIFIER LEAVES WHOLE, AND THE CODE AFTER IT S
   const stripped = stripShaderComments(source);
   expect(stripped).not.toContain('quoted here');
   expect(stripped).not.toContain('\\`');
-  expect(stripped).toContain('  float a = 1.0;');
+  expect(stripped).toContain('\nfloat a = 1.0;\n}');
   expect(stripped).toContain('export const T = 1;');
 });
 

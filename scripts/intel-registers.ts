@@ -14,7 +14,8 @@
  *     ninja -C build src/intel/tools/libintel_noop_drm_shim.so
  *     npx tsx --conditions=drift-source scripts/intel-registers.ts --shim=build/src/intel/tools/libintel_noop_drm_shim.so
  *
- * `--card=skl` is another generation by Mesa's name for it, an Iris Xe (RPL-U) unless told; `--seed=2` other programs, `--count=300` as many.
+ * `--card=skl` is another generation by Mesa's name for it, an Iris Xe (RPL-U) unless told; `--seed=2` other programs, `--count=300` as many, `--busy=0.3` simpler ones, and `--alone` is each thing
+ * by itself in place of all those.
  * `--say=kept.json` writes down what each kept, to fit the shares to again.
  * WebGPU's programs only: a browser writes WebGL2's again before a driver sees them.
  */
@@ -44,6 +45,8 @@ const argOf = (name: string, fallback: string): string =>
   process.argv.find((entry) => entry.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const count = Number(argOf('count', '300'));
 const seed = Number(argOf('seed', '1'));
+/** How much each has on, of what it is unless told: a third of it is what most games draw with. */
+const busy = Number(argOf('busy', '1'));
 
 /** What a scene has on by itself, no surface asking. */
 const SCENE: readonly LitSwitch[] = [
@@ -81,19 +84,38 @@ interface Program {
   readonly model: ModelKey | null;
 }
 
+/** Each thing by itself, under each kind of lamps: what most draws of most games are. */
+const eachAlone = (): Program[] =>
+  (['all', 'bare', 'none'] as const).flatMap((lamps) => [
+    { scene: [], parts: 0, model: null, lamps },
+    ...SCENE.map((name) => ({ scene: [name], parts: 0, model: null, lamps })),
+    ...SURFACE_PARTS.map((part) => ({ scene: [], parts: PART[part], model: null, lamps })),
+    ...MODELS.map((model) => ({ scene: [], parts: 0, model, lamps })),
+  ]);
+
 /** The same ones for a seed, wherever they are asked for. */
 function programs(): Program[] {
+  if (process.argv.includes('--alone')) return eachAlone();
   let state = seed * 7919 + 13;
   const chance = (): number => {
     state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
     return (state >>> 8) / 0x7fffff;
   };
-  return Array.from({ length: count }, () => ({
-    scene: SCENE.filter(() => chance() < 0.14),
-    parts: SURFACE_PARTS.reduce((bits, part) => (chance() < 0.07 ? bits | PART[part] : bits), 0),
-    model: chance() < 0.5 ? null : (MODELS[Math.floor(chance() * MODELS.length)] ?? null),
-    lamps: LAMPS[Math.floor(chance() * LAMPS.length)] ?? 'all',
-  }));
+  /* Each once: a simple one comes up again and again, and a driver makes it once. */
+  const drawn = new Map<string, Program>();
+  for (let tries = 0; drawn.size < count && tries < count * 50; tries += 1) {
+    const one: Program = {
+      scene: SCENE.filter(() => chance() < 0.14 * busy),
+      parts: SURFACE_PARTS.reduce(
+        (bits, part) => (chance() < 0.07 * busy ? bits | PART[part] : bits),
+        0,
+      ),
+      model: chance() < 0.5 ? null : (MODELS[Math.floor(chance() * MODELS.length)] ?? null),
+      lamps: LAMPS[Math.floor(chance() * LAMPS.length)] ?? 'all',
+    };
+    drawn.set(JSON.stringify(one), one);
+  }
+  return [...drawn.values()];
 }
 
 /** Compiles every `of`th from `first`, saying which before each, where the driver then says what it made of it. */
@@ -191,7 +213,7 @@ if (!existsSync(shim)) {
   process.exit(2);
 }
 const found = await kept(shim);
-if (found.size < count * 0.95) {
+if (found.size < programs().length * 0.95) {
   console.error(`only ${found.size} of ${count} programs were compiled, which says nothing`);
   process.exit(2);
 }

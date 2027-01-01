@@ -12,11 +12,12 @@ export const STUDIO_TAKES = {
   /** What describes the game, its scenes and settings, and its code once it is one module, in letters. */
   project: 3 * MB,
   code: 6 * MB,
-  /** Any one file of code. */
-  codeFile: 5_000_000,
-  /** What the Studio adds to a game's own code. */
-  codeAdded: 600_000,
+  /** How many times as many letters a game's code has once it is that module: measured at 1.121 on a library of 2.5 million. */
+  codeGrows: 1.125,
 } as const;
+
+/** How many letters of code a game may be packed with, for what the Studio makes of it to fit. In one file or in several. */
+const MOST_CODE = Math.floor(STUDIO_TAKES.code / STUDIO_TAKES.codeGrows);
 
 /** What a file may be, by its ending. */
 export const STUDIO_KINDS: readonly string[] = [
@@ -86,12 +87,9 @@ export function refusedBy(
   }
   if (files.length > STUDIO_TAKES.files)
     out.push(`there are ${files.length} files, and a game may have ${STUDIO_TAKES.files}`);
-  if (
-    codeLetters > STUDIO_TAKES.codeFile ||
-    codeLetters + STUDIO_TAKES.codeAdded > STUDIO_TAKES.code
-  )
+  if (codeLetters > MOST_CODE)
     out.push(
-      `its code is ${codeLetters.toLocaleString('en')} letters, and it may be ${Math.min(STUDIO_TAKES.codeFile, STUDIO_TAKES.code - STUDIO_TAKES.codeAdded).toLocaleString('en')}`,
+      `its code is ${codeLetters.toLocaleString('en')} letters, and it may be ${MOST_CODE.toLocaleString('en')}`,
     );
   return out;
 }

@@ -192,7 +192,7 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE THIRTY-SIX SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -202,6 +202,7 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', ()
     'SURFACE_EFFECTS',
     'DRIFT_LIGHT',
     'MOVING_SUN',
+    'SUN_FOURS',
   ] as const;
   const models = [
     'MODEL_ANISOTROPIC',
@@ -221,40 +222,40 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', ()
     });
     models.forEach((name, k) => {
       expect(wgsl, `${variant}: ${name}`).toMatch(
-        new RegExp(`@id\\(${6 + k}\\) override ${name}: bool = false;`),
+        new RegExp(`@id\\(${7 + k}\\) override ${name}: bool = false;`),
       );
     });
     expect(wgsl, `${variant}: PHYSICAL_SPECULAR`).toMatch(
-      /@id\(14\) override PHYSICAL_SPECULAR: bool = true;/,
+      /@id\(15\) override PHYSICAL_SPECULAR: bool = true;/,
     );
     expect(wgsl, `${variant}: MODEL_FINISH`).toMatch(
-      /@id\(15\) override MODEL_FINISH: bool = false;/,
+      /@id\(16\) override MODEL_FINISH: bool = false;/,
     );
     expect(wgsl, `${variant}: MODEL_CUSTOM`).toMatch(
-      /@id\(16\) override MODEL_CUSTOM: bool = false;/,
+      /@id\(17\) override MODEL_CUSTOM: bool = false;/,
     );
     expect(wgsl, `${variant}: SURFACE_OVERLAY`).toMatch(
-      /@id\(17\) override SURFACE_OVERLAY: bool = true;/,
+      /@id\(18\) override SURFACE_OVERLAY: bool = true;/,
     );
     expect(wgsl, `${variant}: REFLECTION_SURFACE`).toMatch(
-      /@id\(18\) override REFLECTION_SURFACE: bool = false;/,
+      /@id\(19\) override REFLECTION_SURFACE: bool = false;/,
     );
     expect(wgsl, `${variant}: REFLECTION_MAPS`).toMatch(
-      /@id\(19\) override REFLECTION_MAPS: bool = true;/,
+      /@id\(20\) override REFLECTION_MAPS: bool = true;/,
     );
-    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(20\) override WORLD_UVS: bool = true;/);
-    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(21\) override LAYERED: bool = true;/);
-    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(22\) override LAYER_LOOKS: bool = true;/);
+    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(21\) override WORLD_UVS: bool = true;/);
+    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(22\) override LAYERED: bool = true;/);
+    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(23\) override LAYER_LOOKS: bool = true;/);
     expect(wgsl, `${variant}: SURFACE_DETAIL`).toMatch(
-      /@id\(23\) override SURFACE_DETAIL: bool = true;/,
+      /@id\(24\) override SURFACE_DETAIL: bool = true;/,
     );
     expect(wgsl, `${variant}: EMISSIVE_FLOW`).toMatch(
-      /@id\(24\) override EMISSIVE_FLOW: bool = true;/,
+      /@id\(25\) override EMISSIVE_FLOW: bool = true;/,
     );
     expect(wgsl, `${variant}: IRIDESCENT_OVERLAY`).toMatch(
-      /@id\(25\) override IRIDESCENT_OVERLAY: bool = true;/,
+      /@id\(26\) override IRIDESCENT_OVERLAY: bool = true;/,
     );
-    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(26\) override BASE_DECALS: bool = true;/);
+    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(27\) override BASE_DECALS: bool = true;/);
     [
       'SURFACE_CUTS',
       'SURFACE_GLASS',
@@ -266,7 +267,7 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', ()
       'WEATHER',
     ].forEach((name, k) => {
       expect(wgsl, `${variant}: ${name}`).toMatch(
-        new RegExp(`@id\\(${27 + k}\\) override ${name}: bool = true;`),
+        new RegExp(`@id\\(${28 + k}\\) override ${name}: bool = true;`),
       );
     });
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
@@ -277,35 +278,36 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', ()
       SURFACE_EFFECTS: 3,
       DRIFT_LIGHT: 4,
       MOVING_SUN: 5,
-      MODEL_ANISOTROPIC: 6,
-      MODEL_HAIR: 7,
-      MODEL_SKIN: 8,
-      MODEL_EYE: 9,
-      SKIN_SCREEN: 10,
-      SKIN_DIFFUSE: 11,
-      SKIN_ALBEDO: 12,
-      MODEL_LIGHTMAP: 13,
-      PHYSICAL_SPECULAR: 14,
-      MODEL_FINISH: 15,
-      MODEL_CUSTOM: 16,
-      SURFACE_OVERLAY: 17,
-      REFLECTION_SURFACE: 18,
-      REFLECTION_MAPS: 19,
-      WORLD_UVS: 20,
-      LAYERED: 21,
-      LAYER_LOOKS: 22,
-      SURFACE_DETAIL: 23,
-      EMISSIVE_FLOW: 24,
-      IRIDESCENT_OVERLAY: 25,
-      BASE_DECALS: 26,
-      SURFACE_CUTS: 27,
-      SURFACE_GLASS: 28,
-      SURFACE_EXTRAS: 29,
-      LAMPS: 30,
-      LAMP_KINDS: 31,
-      SURFACE_RELIEF: 32,
-      SURFACE_MIRROR: 33,
-      WEATHER: 34,
+      SUN_FOURS: 6,
+      MODEL_ANISOTROPIC: 7,
+      MODEL_HAIR: 8,
+      MODEL_SKIN: 9,
+      MODEL_EYE: 10,
+      SKIN_SCREEN: 11,
+      SKIN_DIFFUSE: 12,
+      SKIN_ALBEDO: 13,
+      MODEL_LIGHTMAP: 14,
+      PHYSICAL_SPECULAR: 15,
+      MODEL_FINISH: 16,
+      MODEL_CUSTOM: 17,
+      SURFACE_OVERLAY: 18,
+      REFLECTION_SURFACE: 19,
+      REFLECTION_MAPS: 20,
+      WORLD_UVS: 21,
+      LAYERED: 22,
+      LAYER_LOOKS: 23,
+      SURFACE_DETAIL: 24,
+      EMISSIVE_FLOW: 25,
+      IRIDESCENT_OVERLAY: 26,
+      BASE_DECALS: 27,
+      SURFACE_CUTS: 28,
+      SURFACE_GLASS: 29,
+      SURFACE_EXTRAS: 30,
+      LAMPS: 31,
+      LAMP_KINDS: 32,
+      SURFACE_RELIEF: 33,
+      SURFACE_MIRROR: 34,
+      WEATHER: 35,
     });
   }
 });
@@ -366,6 +368,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   /* Every whole pipeline carries what a lean one goes without: `lean.ts`. */
   expect(on(0)).toEqual([
     'CLUSTERED_LIGHTS',
+    'SUN_FOURS',
     'SURFACE_CUTS',
     'SURFACE_GLASS',
     'SURFACE_EXTRAS',
@@ -376,6 +379,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   expect(on(1)).toEqual([
     'CLUSTERED_LIGHTS',
     'DRIFT_LIGHT',
+    'SUN_FOURS',
     'SURFACE_CUTS',
     'SURFACE_GLASS',
     'SURFACE_EXTRAS',
@@ -398,7 +402,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   ].entries()) {
     await cache.enable(name as Parameters<typeof cache.enable>[0]);
     expect(on(k + 2), name).toContain(name);
-    expect(on(k + 2).length, name).toBe(k + 8);
+    expect(on(k + 2).length, name).toBe(k + 9);
   }
 });
 
@@ -481,6 +485,7 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
   }
   const halves = (k: number) => switchesOf(descriptors[k]?.fragment);
   expect(halves(0)).toEqual([
+    'SUN_FOURS',
     'MODEL_SKIN',
     'SURFACE_CUTS',
     'SURFACE_GLASS',
@@ -489,6 +494,7 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
     'LAMP_KINDS',
   ]);
   expect(halves(1)).toEqual([
+    'SUN_FOURS',
     'MODEL_SKIN',
     'SKIN_SCREEN',
     'SURFACE_CUTS',
@@ -498,6 +504,7 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
     'LAMP_KINDS',
   ]);
   expect(halves(2)).toEqual([
+    'SUN_FOURS',
     'MODEL_SKIN',
     'SKIN_DIFFUSE',
     'SURFACE_CUTS',
@@ -635,6 +642,27 @@ test('A LIT PIPELINE GIVES NO VALUE FOR A CONSTANT ITS OWN TEXT DOES NOT READ, w
     }
   }
   expect(given, 'and some are still asked, or this says nothing').toBeGreaterThan(0);
+});
+
+/*
+ * Reading the sun's shadow four texels at a time is for phones, and takes more registers than an Intel card has: a plain wall kept fourteen in memory there from 4.35.0 on, and nothing said so but
+ * `scripts/intel-registers.ts`, which wants a driver to ask.
+ */
+test('AN INTEL CARD READS THE SHADOW OF THE SUN A TEXEL AT A TIME, and every other one four', () => {
+  const variant = flatVariant({ directionalShadows: true } as never);
+  const reads = (vendor: string): boolean[] => {
+    const { device, descriptors } = fakeDevice();
+    (device as { adapterInfo?: unknown }).adapterInfo = { vendor };
+    const cache = new PipelineCache(device, 'bgra8unorm', 1, true, true);
+    flatPipeline(cache, device, {} as unknown as GPUBindGroupLayout, variant, 'flat:s0:u0', {});
+    return descriptors.map(({ fragment }) => {
+      const made = fragment?.module as unknown as { code: string } | undefined;
+      return made?.code.includes('textureGather(') === true;
+    });
+  };
+  expect(reads('intel')).toEqual([false]);
+  expect(reads('amd')).toEqual([true]);
+  expect(reads('apple')).toEqual([true]);
 });
 
 /*

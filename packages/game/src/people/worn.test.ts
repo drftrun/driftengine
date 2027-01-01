@@ -52,14 +52,17 @@ const MOVES = {
     ],
     most: { torn: 3, through: 0.5, strayed: 11 },
   },
-  /* 168 torn, 23 through, 22 strayed. */
+  /*
+   * 168 torn, 23 through, 22 strayed. 2 and a half through since a belt holds what is under it, where it was 2: seven millimetres each way of a thigh beside a belt, for a belt that no longer came apart
+   * on everybody who stood with one foot ahead.
+   */
   'sit and stand up': {
     steps: [
       ['stand', 0.2],
       ['sit', 0.9],
       ['stand', 0.9],
     ],
-    most: { torn: 27, through: 2, strayed: 16 },
+    most: { torn: 27, through: 3, strayed: 16 },
   },
   /* 131 torn, 32 through, 19 strayed. */
   kick: {

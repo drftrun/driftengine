@@ -7,6 +7,9 @@
  * **And where a limb begins no thicker than what is worn over it leaves room for**, where that is told: a thigh begins inside a hip, whose skin
  * is far out behind, and a capsule as thick as that is round. A coat was pushed 5 cm off its own hips by it before anybody moved.
  *
+ * Thinner than most of its measure it is not made, or a leg that goes up comes through a tight skirt; so where that still is too thick for what is worn, it begins farther in instead, where its far side is all but level with the cloth. Left where it was it
+ * stood three centimetres out of a coat's hips, which was then cut as wide as that: a ledge under the belt.
+ *
  * **It lies where the flesh is and not on the bone.** A thigh hangs behind its bone at the hip and round it at the knee, and a capsule on the bone has
  * to be as thick as the farther side of it, which holds a coat off the nearer.
  */
@@ -138,7 +141,8 @@ export function limbColliders(
       over === undefined
         ? near.radius
         : under(over, begins, less(there, begins), near.radius, waist.radius, LIMB_KEEPS);
-    return [bar(begins, radius, there, waist.radius), bar(there, waist.radius, ends, far.radius)];
+    const from2 = over === undefined ? begins : inward(over, begins, there, radius, waist.radius);
+    return [bar(from2, radius, there, waist.radius), bar(there, waist.radius, ends, far.radius)];
   });
 }
 
@@ -173,6 +177,47 @@ function under(
     radius = Math.min(radius, (off - gap - far * t) / (1 - t));
   }
   return Math.max(near * keeps, radius);
+}
+
+/** How far in a limb may begin, of how thick it is there; and in how many steps, since what it leaves on one side it may come near on another. */
+const INWARD = 0.4;
+const STEPS = 12;
+/** So much of its thickness it is left out of what is worn: a few millimetres nobody sees in a coat's hips. Level with it altogether, twice as much of a leg came through that coat in a kick. */
+const LEFT_OUT = 0.07;
+
+/** Where a limb begins that is `near` thick there and `far` at `to`, for what is worn over its first half to be no nearer than its gap. */
+function inward({ positions, gap }: WornOver, a: V, to: V, near: number, far: number): V {
+  let begins = a;
+  for (let step = 0; step < STEPS; step += 1) {
+    const line = less(to, begins);
+    const long2 = dot(line, line);
+    let most = 1e-4;
+    let way: V = [0, 0, 0];
+    for (let v = 0; v < positions.length; v += 3) {
+      const o = less(
+        [positions[v] as number, positions[v + 1] as number, positions[v + 2] as number],
+        begins,
+      );
+      const t = Math.max(0, long2 === 0 ? 0 : dot(o, line) / long2);
+      if (t > 0.5) continue;
+      const off: V = [o[0] - line[0] * t, o[1] - line[1] * t, o[2] - line[2] * t];
+      const length = lengthOf(...off);
+      const lack = (near * (1 - t) + far * t + gap - near * LEFT_OUT - length) / (1 - t);
+      if (lack <= most || length === 0) continue;
+      most = lack;
+      way = [off[0] / length, off[1] / length, off[2] / length];
+    }
+    if (most <= 1e-4) break;
+    /* Half of it at a time, so that it comes to rest between two sides and does not go from one to the other. */
+    const next: V = [
+      begins[0] - (way[0] * most) / 2,
+      begins[1] - (way[1] * most) / 2,
+      begins[2] - (way[2] * most) / 2,
+    ];
+    if (lengthOf(...less(next, a)) > near * INWARD) break;
+    begins = next;
+  }
+  return begins;
 }
 
 /** The flesh of a bone at one place along it: how far its middle is from the bone, and how thick it is round that. */

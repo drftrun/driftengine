@@ -1257,6 +1257,10 @@ In `world` of a scene.
 | `dayLength` | number, 0 to 86400 (s) | `0` | Seconds for the sun to go round. 0 stops the clock. |
 | `north` | number, -180 to 180 (°) | `0` | Turns the path of the sun. |
 | `clouds` | number, 0 to 1 | `0.35` | How much of the sky they cover. |
+| `stars` | number, 0 to 5 | `1` | How many are seen at night: 1 is a clear sky far from any town, 0 is none. |
+| `starLight` | number, 0 to 4 | `1` | Of the stars alone, and not of the moon. |
+| `starTwinkle` | number, 0 to 1 | `0.5` | At 0 they stand still, and at 1 each goes out and comes back. |
+| `milkyWay` | number, 0 to 2 | `0` | How much of its band is seen: 1 is a night in a desert. |
 | `skyPicture` | a path under `assets/` | nothing | The whole sky in one picture, twice as wide as it is high. An .hdr file lights the scene as well as it was. |
 | `skyStrength` | number, 0.05 to 10 | `1` | Of the picture, and of the light it gives. |
 | `skySun` | true or false | `true` | The sun shines from where the picture is brightest. |

@@ -75,6 +75,10 @@ uniform vec3 uMoonColor;
 uniform float uMoonAngularRadius;
 uniform float uMoonPhase;
 uniform float uNightFactor;
+/* How many stars, how bright, how wide and how much they twinkle; their clock and the Milky Way; and the turn of the sky. See stars.ts. */
+uniform vec4 uStars;
+uniform vec4 uStarSky;
+uniform vec4 uStarTurn;
 uniform vec2 uCloudOffset;
 uniform float uCloudAmount;
 ${FOG_GLSL}
@@ -88,6 +92,8 @@ ${SKY_NIGHT_GLSL}${SKY_WATER_GLSL}
 void main() {
   vec4 world = uInvViewProj * vec4(vNdc, 1.0, 1.0);
   vec3 look = normalize(world.xyz / world.w - uCameraPos);
+  /* How much of the sky a pixel is: asked here, where every pixel asks. */
+  float skyPixel = max(length(dFdx(look)), length(dFdy(look)));
   /* Through a surface overhead that is a window, the sky is where the water bends a look to. */
   vec3 dir = outOfWater(look);
 
@@ -187,7 +193,7 @@ void main() {
   col += moonLight(dir, aboveHorizon);
 
   if (dir.y > 0.0) {
-    col += starLight(dir);
+    col += starLight(dir, skyPixel);
 
     // Clouds: banded value noise on a layer above the camera, carried by the
     // world's wind — the same signal the smoke and the grass answer to, so the

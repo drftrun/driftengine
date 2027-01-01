@@ -90,5 +90,10 @@ test('EVERY LIMIT IS TOLD WITH THE FILE AND THE NUMBER', () => {
       { path: 'c.glb', size: 20 * MB },
     ])[0],
   ).toMatch(/68\.0 MB, and a game may be 60\.0 MB\. The largest are a\.glb \(24\.0 MB\)/);
-  expect(refusedBy([], 5_000_001)[0]).toMatch(/5,000,001 letters, and it may be 5,000,000/);
+  /* 6 MB once the Studio has made one module of it, which has an eighth more letters. */
+  expect(refusedBy([], 5_592_405)).toEqual([]);
+  expect(refusedBy([], 5_592_406)[0]).toMatch(/5,592,406 letters, and it may be 5,592,405/);
+  /* And the manual says the same. */
+  const manual = new URL('../../../../docs/manual/systems/shipping.md', import.meta.url);
+  expect(readFileSync(manual, 'utf8')).toContain('| 5,592,405 letters after minifying');
 });

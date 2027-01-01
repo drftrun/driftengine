@@ -5,7 +5,7 @@
  * known number of ticks with nobody at the controls, draws it from a place it is told, and redraws that one frame until
  * it is asked to go on: two runs are the same picture, and `advance(n)` makes a strip of the frames that follow.
  *
- *     /waterline.html?scene=pond|sunk|lumpy|lantern|corner|moored|beach|storm|boat   which game
+ *     /waterline.html?scene=pond|canal|sunk|lumpy|lantern|corner|moored|beach|storm|boat   which game
  *     &cam=x,y,z,tx,ty,tz&fov=50                        the eye and what it looks at
  *     &of=player                                        both measured from a thing, turned with it
  *     &ticks=240&warm=180                               how long it has run, and how much of that was drawn
@@ -83,6 +83,21 @@ const SETS: Readonly<Record<string, () => Set>> = {
       },
     },
     cam: [3.4, 2.1, 5.2, -0.4, -0.2, -2],
+  }),
+  /* A basin between dark walls, eighteen metres long, seen from half a metre over waves: what lies between the foot of the far wall and its picture is that wall, and no strip of sky. */
+  canal: () => ({
+    world: { hour: 11, clouds: 0, wind: 0.3, fog: 0, bloom: 0 },
+    entities: {
+      floor: solid('Floor', [0, -2.5, -8], [30, 0.4, 40], '#4a4d48', { pattern: 'concrete' }),
+      back: solid('Wall', [0, 1, -18], [14, 8, 0.6], '#5a3a30', { pattern: 'bricks' }),
+      left: solid('Wall', [-5, 1, -6], [0.6, 8, 24], '#4c4f55', { pattern: 'concrete' }),
+      water: {
+        name: 'Water',
+        position: [0, 0, -6],
+        components: { water: { size: 40, waves: 0.5, clarity: 0.3 } },
+      },
+    },
+    cam: [0.5, 0.5, 0, 0, 0.3, -18],
   }),
   /* Two legs in still water to the hips, one partly before the other: what lies behind a pixel at the nearer one's outline is of two things. */
   legs: () => ({

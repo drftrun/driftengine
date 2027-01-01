@@ -3,7 +3,13 @@
  *
  * It is made with a share of the hips all round, so that it does not go wide between two legs that are apart. Of its front that is wrong: it is open there,
  * and a knee that comes up in a guard, a run or a crouch was through it. So the farther to the front, the more a place of it goes with the thigh
- * that is behind it and the less with the hips. **What it gives up** is cloth: seen from the side a thigh that is right up has the coat drawn long from
+ * that is behind it and the less with the hips.
+ *
+ * **But not so much that it stands off it.** A coat falls straight down from a belly, a hand's breadth before a thigh, and all of it that went with the thigh alone stood as far over the legs of whoever sat down: a board over
+ * their lap, and their hands under it. What is left with the hips sinks as the leg comes up, so each place is left with as much as has it lie on the thigh when that is level, which follows from how far ahead
+ * of it and how far under the hip it is.
+ *
+ * **What it gives up** is cloth: seen from the side a thigh that is right up has the coat drawn long from
  * its front to its back. A coat that is said to be of something hangs instead, and falls beside it.
  */
 
@@ -13,6 +19,10 @@ const DOWN = 0.12;
 const [BEHIND, AHEAD] = [-0.15, 0.1];
 /** How far off a leg may be that a place goes with. */
 const NEAR = 0.16;
+
+/** How far over a thigh that is level it lies, in metres; and how far to a side and up and down a leg is looked for that is behind a place. */
+const LIES = 0.014;
+const [BESIDE, BELOW] = [0.03, 0.03];
 
 type Numbers = { [i: number]: number };
 export interface Followed {
@@ -34,11 +44,15 @@ const smooth = (x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** `held` is where the skirt is held: the middle of the hips. `asThigh` says which joint each goes with as part of a leg, a shin with its thigh, or -1. */
+/** The joint of the hips, as everybody has it. */
+const HIPS = 0;
+
+/** `held` is where the skirt is held: the middle of the hips, and `turns` how high the joints are that a leg turns at. `asThigh` says which joint each goes with as part of a leg, a shin with its thigh, or -1. */
 export function followLegs(
   coat: Followed,
   legs: readonly Legs[],
   held: readonly [number, number, number],
+  turns: number,
   asThigh: (joint: number) => number,
 ): void {
   const near = legs.flatMap(({ points, joints, weights }) => {
@@ -84,6 +98,22 @@ export function followLegs(
       if (w > 0) {
         const j = coat.joints[i * 4 + c] as number;
         all.set(j, (all.get(j) ?? 0) + (w / 255) * (1 - much));
+      }
+    }
+    /* No more of it with the thigh than has it lie on that: see above. */
+    let front = -Infinity;
+    for (const one of near)
+      if (Math.abs(one.x - x) < BESIDE && Math.abs(one.y - y) < BELOW)
+        front = Math.max(front, one.z);
+    const [down, ahead] = [turns - y, z - held[2]];
+    const over = Math.max(0, front - held[2]) + LIES;
+    if (down > 0 && ahead > over) {
+      const thighs = [...all].filter(([j]) => j !== HIPS && asThigh(j) === j);
+      const share = thighs.reduce((sum, [, w]) => sum + w, 0);
+      const wanted = (over + down) / (ahead + down);
+      if (share > wanted) {
+        for (const [j, w] of thighs) all.set(j, (w * wanted) / share);
+        all.set(HIPS, (all.get(HIPS) ?? 0) + share - wanted);
       }
     }
     const most = [...all].sort((a, b) => b[1] - a[1]).slice(0, 4);

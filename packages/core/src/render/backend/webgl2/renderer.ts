@@ -125,6 +125,8 @@ import type {
   PassRegistry,
 } from '../../pass.ts';
 import type { Vec3 } from '../../../math/color.ts';
+import { STAR_FLOATS, resolveStars } from '../../stars.ts';
+import type { SkyStars } from '../../stars.ts';
 import type { LocalExposureOptions } from '../../shaders/localExposure.ts';
 import { clamp } from '../../../math/scalar.ts';
 import { attachContextLoss, forgetContext } from '../../contextLoss.ts';
@@ -614,6 +616,8 @@ export interface SkyColors {
    * clouds something else draws.
    */
   clouds?: number;
+  /** Its stars: how many, how bright, how much they twinkle and by which clock, and how far the sky has turned. As an eye sees them, standing still, where left out. */
+  stars?: SkyStars;
   /**
    * Draw the sky from real air rather than from the colours above: a table from `buildAirTable` and the lights
    * outside it. `top`, `horizon`, `deep` and `sunColor` are then not read by this draw, though what else asks a
@@ -1713,6 +1717,7 @@ export class WebGL2Renderer implements RendererApi {
   private readonly skyVao: WebGLVertexArrayObject;
   /** The sky of real air, made when a scene first draws one. */
   private airSky: AirSkyDraw | null = null;
+  private readonly starFloats = new Float32Array(STAR_FLOATS);
   private readonly scatterProgram: WebGLProgram;
   private readonly scatterUniforms: Record<string, WebGLUniformLocation>;
   private readonly depthProgram: WebGLProgram;
@@ -13899,6 +13904,10 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uMoonAngularRadius'] ?? null, sky.moonAngularRadius);
     gl.uniform1f(u['uMoonPhase'] ?? null, sky.moonPhase);
     gl.uniform1f(u['uNightFactor'] ?? null, sky.nightFactor);
+    resolveStars(sky.stars, this.starFloats);
+    gl.uniform4fv(u['uStars'] ?? null, this.starFloats, 0, 4);
+    gl.uniform4fv(u['uStarSky'] ?? null, this.starFloats, 4, 4);
+    gl.uniform4fv(u['uStarTurn'] ?? null, this.starFloats, 8, 4);
     gl.uniform2f(u['uCloudOffset'] ?? null, sky.cloudOffsetX, sky.cloudOffsetZ);
     gl.uniform1f(u['uCloudAmount'] ?? null, sky.clouds ?? 1);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());

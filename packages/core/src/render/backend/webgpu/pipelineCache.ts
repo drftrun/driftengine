@@ -205,6 +205,8 @@ export class PipelineCache {
   lampsNamed: ReadonlySet<FrameLamps> = new Set();
   /** Whether the whole one is slow enough here to be worth a held picture: see `shaders/flat/standIns.ts`. */
   private readonly beginsBroad: boolean;
+  /** Whether the sun's shadow is read four texels at a time: everywhere but on a card that has too few registers for it. See `SUN_FOURS`. */
+  readonly readsFours: boolean;
   /** What is made by itself for each that was met, by name, and nothing where that is none. */
   private readonly ownOf = new Map<string, string>();
   /** What `ready({ leanShaders: true })` makes of those met, and what that was last worked out from, so that asking again costs nothing. */
@@ -246,6 +248,7 @@ export class PipelineCache {
     overPage: 'no' | 'scene' | 'canvas' = 'no',
   ) {
     this.beginsBroad = needsWaits(device);
+    this.readsFours = !needsWaits(device);
     if (this.beginsBroad) {
       this.framesBeforeLeans = 0;
       this.leansAtOnce = LEANS_AT_ONCE_WHERE_WHOLE_ONES_WAIT;

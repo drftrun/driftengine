@@ -119,9 +119,9 @@ function stripComments(span: string): string {
       .replace(COMMENT, (comment) =>
         comment.includes('${') ? comment : comment.startsWith('/*') ? ' ' : '',
       )
-      // The blank lines the comments left behind. Free, and most of what remains.
       .replace(/[ \t]+$/gm, '')
-      .replace(/\n{3,}/g, '\n\n')
+      /* The blank lines the comments left behind, and what stands before a line: 30,000 letters of core's. */
+      .replace(/\$\{[^}]*\}|\n[ \t\n]+/g, (found) => (found.startsWith('$') ? found : '\n'))
   );
 }
 

@@ -8,7 +8,7 @@ import { CUTOUT_DITHER_GLSL } from '../../cutoutDither.ts';
 import { preambleGlsl } from './preamble.ts';
 import { LOBES_GLSL } from './lobes.ts';
 import { POINTSHADOW_GLSL } from './pointShadow.ts';
-import { DIRECTIONALSHADOW_GLSL } from './directionalShadow.ts';
+import { DIRECTIONALSHADOW_GLSL, SUN_FOURS_GLSL } from './directionalShadow.ts';
 import { glassTintGlsl, litSwitchesGlsl } from './glassTint.ts';
 import { MORPH_GLSL } from '../morph.ts';
 import { CLOTH_BINDING_GLSL } from '../clothBinding.ts';
@@ -718,6 +718,7 @@ export function flatFrag(options: FlatShaderOptions): string {
       }),
       /* Depth zero and ahead of the sun's lookup, which calls it; its switch takes the next id. */
       movingSunGlsl(options.movingSun ?? true),
+      SUN_FOURS_GLSL,
       LOBES_GLSL,
       POINTSHADOW_GLSL,
       DIRECTIONALSHADOW_GLSL,

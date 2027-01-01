@@ -5,8 +5,11 @@
  * No two people are given the same `seed`, or a room of them blinks as one.
  */
 
-/** How far to a side and up a glance goes, in radians: mostly hardly at all, and now and then somewhere. */
-const [NEAR, FAR] = [0.05, 0.22];
+/**
+ * How far to a side and up a glance goes, in radians: mostly hardly at all, and one time in four somewhere, which is soon over. Farther than some eight degrees a head goes along, and held for seconds it was
+ * somebody staring past whoever they talk to.
+ */
+const [NEAR, FAR] = [0.05, 0.15];
 /** A blink shuts in this many seconds and opens in so many. */
 const [SHUTS, OPENS] = [0.07, 0.14];
 
@@ -35,10 +38,11 @@ export class EyeLife {
   step(dtSec: number, isSteady = false, wanders = 1): void {
     this.clock += dtSec;
     if (this.clock > this.nextGlance) {
-      const far = (this.roll() < 0.65 ? NEAR : FAR) * wanders;
+      const isNear = this.roll() < 0.75;
+      const far = (isNear ? NEAR : FAR) * wanders;
       this.aside = (this.roll() * 2 - 1) * far;
       this.up = (this.roll() * 2 - 1.15) * far * 0.5;
-      this.nextGlance = this.clock + 0.5 + this.roll() * 2.6;
+      this.nextGlance = this.clock + (isNear ? 0.5 + this.roll() * 2.6 : 0.3 + this.roll() * 0.7);
     }
     if (isSteady && this.nextBlink < this.clock + 0.4 && this.blink === 0)
       this.nextBlink = this.clock + 0.4;

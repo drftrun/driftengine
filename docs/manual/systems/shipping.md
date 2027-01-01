@@ -81,6 +81,19 @@ called and which module runs it:
 A file goes in because the code asks for it with `?url`, so there is no list to forget one from. [Publish and
 share](../studio/publishing.md) is about the page your game gets there.
 
+What the Studio takes, which `pack` checks before you send anything:
+
+| Of a game    | At most                                                   |
+| ------------ | --------------------------------------------------------- |
+| One file     | 25 MB                                                     |
+| All of it    | 60 MB in 400 files                                        |
+| Its own code | 5,592,405 letters after minifying, in one file or in more |
+
+**Keep fonts, pictures and data out of the code.** A library build of your own writes what you import with `?url` into the
+code as text, and a font grows by a third on the way: five fonts were 233,000 letters of one game. `pack` leaves each a file
+and hands your game its path. With a build of your own, put them under `assets/` and read them with
+`assets.read(path)`. Fonts go in as `.woff2`, `.woff`, `.ttf` or `.otf`.
+
 ## Who made what
 
 ```sh

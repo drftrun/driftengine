@@ -34,7 +34,8 @@ empty. Its `SkyColors` say:
   radians, is how large the disc looks, independent of how much light it gives.
 - `moonDir`, `moonColor`, `moonAngularRadius` and `moonPhase`, 0 to 1 across the cycle: the moon is a
   shaded sphere lit from the side its phase says.
-- `nightFactor`: how much of the night sky shows, which is the stars.
+- `nightFactor`: how much of the night sky shows, which is the moon and the stars. `stars` says [how the
+  stars are](#the-stars).
 - `cloudOffsetX` and `cloudOffsetZ`: how far the cloud layer has drifted, in metres. Accumulate the
   same wind the smoke and the grass answer to, so the biggest moving thing in the frame agrees with
   the smallest. `clouds`, 0 to 1, is how much of that layer is drawn; 0 is a clear sky, or one with
@@ -46,6 +47,45 @@ Without `air`, the sunset band is driven by the sun's elevation alone. It is str
 horizon and gone once the sun is well up or well down, so a sun pointing straight down, which is how
 a world says it has no sun, gives no sunset. The sun and moon fade out below the horizon. The sky is
 fogged by the same atmosphere as the world, so a distant hill and the horizon behind it agree.
+
+## The stars
+
+```ts sample=sky/main.ts#stars
+/** A night far from any town. The sky's pole is forty degrees up in the north, which is -z here. */
+const stars: SkyStars = {
+  amount: flagNumber('stars', 1.5),
+  twinkle: flagNumber('twinkle', 0.6),
+  milkyWay: flagNumber('milkyway', 0.6),
+  pole: [
+    0,
+    Math.sin((SITE.latitudeDeg * Math.PI) / 180),
+    -Math.cos((SITE.latitudeDeg * Math.PI) / 180),
+  ],
+};
+
+/** They twinkle by the seconds that pass and go round with the hour, the way the sun does. */
+function turnStars(seconds: number, hour: number): void {
+  stars.clock = seconds;
+  stars.turn = (-hour * Math.PI) / 12;
+}
+```
+
+Left alone, a night has the stars an eye sees on a clear one: some six thousand over the whole sky, a few
+of them bright and most of them faint, each a point one or two pixels wide at any resolution. `stars` of
+`SkyColors` changes them, from one frame to the next if you like:
+
+- `amount` and `brightness`: 1 each where left out. 0 of either is a sky without stars, and a city has a
+  quarter of them. `brightness` is theirs alone, where `nightFactor` takes the moon with it.
+- `size`: 1 is a point. Above 2 they are drawn, which suits a painted sky.
+- `twinkle`, 0 to 1, and `clock`, in seconds: each star fades and comes back in its own time, more so low
+  over the horizon. At 1 it all but goes out. Without a `clock` they stand still, as they do above the
+  air of a world that has none.
+- `turn` and `pole`: how far the sky has gone round, and about what. A whole turn a day, given by the same
+  hour as the sun, keeps the two together.
+- `milkyWay`: how much of its band is seen. None where left out; 1 is a night in a desert.
+
+They are strewn and not charted: no constellation is among them. A game made of files has the same in its
+world's settings, as `stars`, `starLight`, `starTwinkle` and `milkyWay`, and its sky turns by its hour.
 
 ## A sky of real air
 

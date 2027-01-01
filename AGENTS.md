@@ -1164,6 +1164,11 @@ hand-edit a generated file.**
 which has a fallback, and never the WebGL2 path, which does not. Authoring in WGSL and generating
 GLSL would invert exactly that.
 
+**What is published is said shorter than what is here** (2027-01-01). The build keeps a function or a binding several
+shaders have once, and says the lit shader with a dictionary (`scripts/packShaders.mjs`, read by `shaders/packed.ts`):
+half the letters of the generated WGSL, which no minifier touches. It compares every shader with the one it was made from
+and fails where one differs. What it gives up is a published file a person can read: the one to read is here.
+
 The cost is a dev-time dependency on two external tools, paid to avoid maintaining 5,599 lines of
 shader source twice. **Neither tool ships and neither is importable from `src/`**: **glslang** as a
 devDependency for GLSL → SPIR-V, and **naga** on PATH for SPIR-V → WGSL. Generated WGSL contains no

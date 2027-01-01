@@ -488,7 +488,8 @@ export function shaped(
       code: each(one['code'], 'code', MOST.code, (held, at, path) => {
         if (!CODE.test(path) || path.split('/').includes('..'))
           refuse(at, 'has to be a .ts, .js, .json, .wgsl, .glsl, .css or .txt under code/');
-        return words(held, at, 5_000_000);
+        /* As much as all of it may be: a game that is a program of its own is one file. */
+        return words(held, at, 6 * 1024 * 1024);
       }),
       shaders: each(one['shaders'], 'shaders', MOST.shaders, (held, at, path) => {
         if (!isShader(path)) refuse(at, 'has to be a .glsl right under shaders/');

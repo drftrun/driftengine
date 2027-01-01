@@ -1,5 +1,5 @@
 import type { AnimationClip } from '@driftengine/drft';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { JOINTS, PARTS, at, far, of, seenAt, standing } from '../alive/fixture.ts';
 import type { V } from '../alive/fixture.ts';
@@ -9,6 +9,9 @@ import { REST, bent, body, clipOf } from './fixture.ts';
 import { fitPair } from './fitPair.ts';
 import type { PairFitted, PairHold, PairSide } from './fitPair.ts';
 import { sampled } from './search.ts';
+
+/* Two people are fitted whole in most of these: fifteen seconds for the longest on a desktop with nothing else to do, and twice that on one that is busy. */
+vi.setConfig({ testTimeout: 120_000 });
 
 const X: V = [1, 0, 0];
 const Y: V = [0, 1, 0];

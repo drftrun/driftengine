@@ -33,6 +33,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emitModules } from './emitModules.mjs';
 import { writeMcpContent } from './mcpContent.mjs';
+import { packShaders } from './packShaders.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TSC = path.join(ROOT, 'node_modules', '.bin', 'tsc');
@@ -178,6 +179,8 @@ for (const entry of selected) {
       shaderText = (await import(pathToFileURL(STRIPPER).href)).stripShaderComments;
     }
     emitModules(path.join(dir, 'src'), path.join(dir, 'dist'), shaderText);
+    /* Half of what core adds to a game's code is generated WGSL, which no minifier makes smaller. */
+    if (entry.dir === 'core') await packShaders(path.join(dir, 'dist', 'render', 'shaders'));
     stampBanner(entry.dir);
     if (entry.dir === 'mcp') writeMcpContent(ROOT);
     /*

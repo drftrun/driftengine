@@ -67,6 +67,12 @@ export function zonesMesh(
     const from = mesh[name as keyof typeof ACROSS];
     if (from !== undefined) made[name] = pick(from, wide);
   }
+  /*
+   * How curved it is goes with skin alone, which is what reads it: left behind here, light told everybody's face a triangle at a time and every mouth in the sun had a ragged brown edge. On
+   * anything else the same lane is how thick glass is.
+   */
+  if (mesh.channel !== undefined && own.every(({ zone }) => zone === 'skin'))
+    made['channel'] = pick(mesh.channel, 4);
   return { ...(made as unknown as MeshData), indices: new Uint32Array(indices) };
 }
 

@@ -1,5 +1,91 @@
 [
   {
+    "version": "4.35.5",
+    "date": "2027-01-01",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "changed",
+        "text": "The stars of a night sky are points now, one or two pixels wide in a picture of any size, where each was all but as wide as the moon. There are some six thousand over the whole sky, what an eye sees on a clear night far from any town: a few bright ones, most of them faint, with a tint of their own. Every game that has a night looks different for it without changing a line.",
+        "short": "Stars are points of one or two pixels at any resolution, a few bright and most faint, some six thousand over the whole sky: each was all but as wide as the moon."
+      },
+      {
+        "kind": "added",
+        "text": "`stars` in the `SkyColors` of `drawSky` says how the stars are, and may change from one frame to the next. `amount`, `brightness` and `size` are 1 each where left out, and `brightness` is theirs alone, where `nightFactor` takes the moon with it. `twinkle` and a `clock` in seconds have each fade and come back in its own time, more so low over the horizon. `turn` and `pole` say how far the sky has gone round and about what. `milkyWay` draws the band of it. They are strewn and not charted: no constellation is among them. The sky example has all of it. What they cost on a phone has not been measured.",
+        "short": "`stars` of `SkyColors`: how many, how bright, how wide, how much they twinkle, the turn of the sky and the Milky Way, changed from frame to frame if you like."
+      },
+      {
+        "kind": "added",
+        "text": "A game made of files has four settings more in the world of a scene: `stars`, `starLight`, `starTwinkle` and `milkyWay`. Its stars go round with its hour, about the same pole as its sun. The looks for a night and for a city at night have skies of their own, the first with more stars and the Milky Way, the second with a quarter of them.",
+        "short": "The world of a scene says its stars: `stars`, `starLight`, `starTwinkle` and `milkyWay`, and they go round with its hour. Both night looks have skies of their own."
+      },
+      {
+        "kind": "fixed",
+        "text": "Between the foot of a far wall and its picture in the water lay a pale sheet several metres wide, seen with the eye low over waves. The mirror was read where the surface is, and a trough read it below the foot of the wall, where it holds the sky. Nothing is read lower now than where the water rests, and a ripple leads no farther down than half a metre's worth.",
+        "short": "No pale sheet between the foot of a far wall and its picture in the water: a trough read the mirror under the foot of the wall, where it holds the sky."
+      },
+      {
+        "kind": "fixed",
+        "text": "Shade on a round surface followed each of its triangles, so one that lay edge-on to the sun read past whatever shaded it: bright triangles on a belly that the chest shades and along the side of a neck, and dark ones in the sun. Where a surface turns within the reach of the filter its smooth normal is followed. Boxes, walls and columns of few sides are as they were, and no pixel of the published scenes changed.",
+        "short": "Shade on round surfaces is even: no bright triangles on a belly the chest shades or along a neck, and no dark ones in the sun. Flat things are as they were."
+      },
+      {
+        "kind": "fixed",
+        "text": "On an Intel card the sun's shadow is read one texel at a time again. Since 4.35.0 it was read four at once, which a phone does much faster, and which took more registers than such a card has: what did not fit was kept in memory and read back before it had arrived, as stray bright pixels, on a plain wall as well. Every other card reads four at once as before. This was worked out with Intel's own shader compiler, and has not been seen on such a laptop yet.",
+        "short": "Intel cards read the sun's shadow one texel at a time again: four at once, since 4.35.0, took more registers than they have and could leave stray bright pixels."
+      },
+      {
+        "kind": "fixed",
+        "text": "Real faces in the sun had ragged brown edges round mouth, nose and lids. Skin is lit by how curved it is, and the piece of it that is drawn had lost that when it was cut out of the whole body. It says it now. The colour of lips ends where the lips do, where it ran a few millimetres onto the skin round the mouth, which was seen most on dark skin.",
+        "short": "Real faces in the sun have no ragged brown edges round mouth, nose and lids, and the colour of lips ends where the lips do."
+      },
+      {
+        "kind": "changed",
+        "text": "Eyes at rest glance some eight degrees to a side at most, and it was twelve; and a far glance is over within a second. Held longer it was somebody staring past whoever they talk to.",
+        "short": "Eyes at rest glance less far to the side, and a far glance is over within a second."
+      },
+      {
+        "kind": "fixed",
+        "text": "A belt lies over the coat it belongs to on people of every build, and the cloth under it goes along with it. The two were fitted to a body each by itself, so on most of them part of the belt was inside the coat and looked torn at the back, and the coat came through it on whoever stood with one foot ahead.",
+        "short": "A belt lies over its coat on every build and holds the cloth under it: it looked torn at the back, where part of it was inside the coat."
+      },
+      {
+        "kind": "fixed",
+        "text": "A coat that hangs falls from the belt, and had a ledge at the hips. It had been cut round what stands for a leg there, which reached three centimetres out of it. That begins farther in now, as far as the coat leaves room for. `limbColliders` does so for anything that is given to it as worn.",
+        "short": "A hanging coat falls straight from the belt: it had a ledge at the hips, cut round a leg that stood out of it. `limbColliders` begins such a leg farther in."
+      },
+      {
+        "kind": "fixed",
+        "text": "The front of a long coat whose skirt goes with the legs lies down on the thighs of whoever sits. It stood over their lap like a board, with their hands under it.",
+        "short": "The front of a long coat lies on the thighs of whoever sits, and no longer stands over their lap like a board."
+      },
+      {
+        "kind": "fixed",
+        "text": "Whoever sits has a hand on each thigh, palm down. Both were held about ten centimetres over the lap.",
+        "short": "Whoever sits has a hand on each thigh, palm down, where both were held over the lap."
+      },
+      {
+        "kind": "changed",
+        "text": "A game carries less of `@driftengine/core`: minified it is 2.52 million letters, and was 3.26. What the shaders for WebGPU have in common is published once, the largest of them is written with a dictionary and spelled out as a pipeline asks for it, and the lines of a shader have no blanks before them. Every shader is compared with what it was made from before the package is built. It is 685 KB by gzip and was 748, and by brotli, which had found most of this by itself, 510 KB and was 498. It starts about twelve milliseconds sooner on a desktop.",
+        "short": "`@driftengine/core` is 2.52 million letters in a minified game, and was 3.26: shaders say what they share once. By gzip 685 KB and was 748, by brotli 510 and was 498."
+      },
+      {
+        "kind": "changed",
+        "text": "A game's own code may be one file as large as all of it may be, 5,592,405 letters after minifying. One file could have 5,000,000 before, and all of it 5,691,456, which the Studio could not always take once it had made one module of it. `driftengine pack` checks it, and the manual has a table of what the Studio takes, and says where fonts go so that they are not written into the code.",
+        "short": "A game's code may be one file of up to 5,592,405 letters, where one file ended at 5,000,000; the manual has what the Studio takes, and where fonts go."
+      }
+    ]
+  },
+  {
     "version": "4.35.4",
     "date": "2027-01-01",
     "packages": [

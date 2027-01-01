@@ -251,6 +251,31 @@ describe('a body measured by its mesh', () => {
     expect(dent?.radius).toBeCloseTo((seat?.radius as number) * 0.65, 5);
   });
 
+  it('BEGINS FARTHER IN WHERE IT STILL IS TOO THICK FOR THAT: a coat is not cut round the side of a hip, and a leg is no thinner for it', () => {
+    /* A coat 0.075 from the bone on one side of the hip, and far from it on the others. */
+    const positions2 = [0.075, 1, 0, 0.075, 0.9, 0, -0.2, 1, 0, 0, 1, 0.2, 0, 1, -0.2];
+    const limbs = [{ from: 0, to: 1, isHalved: true }];
+    const over = { positions: positions2, gap: 0.005 };
+    const [whole] = limbColliders(mesh, inverseBind, limbs);
+    const [upper, lower] = limbColliders(mesh, inverseBind, limbs, over);
+    const radius = upper?.radius as number;
+    expect(radius).toBeCloseTo((whole?.radius as number) * 0.85, 5);
+    /* Its far side there stands out of the coat by less than a centimetre, where it was a centimetre and a half. */
+    const [x] = framed(upper).subarray(12, 15) as unknown as [number, number, number];
+    expect(x).toBeLessThan(-0.005);
+    expect(x + radius + over.gap - 0.075).toBeLessThan(0.0075);
+    expect(0 + radius + over.gap - 0.075).toBeGreaterThan(0.01);
+    /* Half way down it is where it was, and so is all below that. */
+    const end = [0, 1, 2].map(
+      (k) =>
+        (framed(upper)[12 + k] as number) +
+        (framed(upper)[8 + k] as number) * (upper?.length as number),
+    );
+    expect(end[0]).toBeCloseTo(0, 5);
+    expect(end[1]).toBeCloseTo(-0.5, 5);
+    expect(lower).toEqual(limbColliders(mesh, inverseBind, limbs)[1]);
+  });
+
   it('LIES WHERE ITS FLESH IS AND NOT ON ITS BONE: a thigh is behind its bone at the hip and round it at the knee', () => {
     /* The same leg with its middle 0.04 behind the bone at the hip, 0.02 half way and on it at the knee. */
     const behind = positions.slice();

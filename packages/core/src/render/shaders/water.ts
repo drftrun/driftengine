@@ -83,6 +83,8 @@ out vec4 vReflectionClip;
 out vec4 vReflectionRest;
 /** The eye itself in the mirror's view, the same for all of the sheet: what a place along a look is reckoned from. */
 out vec4 vReflectionEye;
+/* The mirror's own horizon the same way: what is higher in the mirror than where the water rests is farther from it. */
+out vec4 vReflectionFar;
 /** Grid-local offset, so the sheet can fade out its own boundary. */
 out vec2 vGrid;
 /** Where each of the four waves is in its turn here, which is what the edge of the water is worked by. */
@@ -142,6 +144,7 @@ void main() {
   vReflectionClip = uReflectionViewProj * vec4(pos, 1.0);
   vReflectionRest = uReflectionViewProj * vec4(pos.x, uWaterLevel, pos.z, 1.0);
   vReflectionEye = uReflectionViewProj * vec4(uCameraPos, 1.0);
+  vReflectionFar = uReflectionViewProj * vec4(pos.x, 2.0 * uWaterLevel - uCameraPos.y, pos.z, 1.0);
   gl_Position = uViewProj * vec4(pos, 1.0);
 }
 `;
@@ -155,6 +158,7 @@ in float vCrest;
 in vec4 vReflectionClip;
 in vec4 vReflectionRest;
 in vec4 vReflectionEye;
+in vec4 vReflectionFar;
 in vec2 vGrid;
 in vec4 vPhase;
 in float vLift;
@@ -631,6 +635,22 @@ void main() {
   if (uReflectionEnabled != 0 && mirrored.w > 0.0) {
     vec2 reflectionUv = mirrored.xy / mirrored.w * 0.5 + 0.5;
     /*
+     * **Nothing is read lower in the mirror than where the water rests.** What stands in it ends there, and under its foot the
+     * mirror holds the sky: a trough a hand deep, met from half a metre up, read under the foot of a wall from four metres before
+     * it on, and lay there as a pale sheet between the wall and its picture. A trough in truth meets the look more steeply
+     * and shows what is higher, so it loses nothing that was right by reading at its rest. A ripple may lead down by half a metre's worth, which is less than an eye
+     * makes out at the foot of anything, and is no limit at all to what lies at somebody's feet.
+     */
+    vec2 upMirror = vec2(0.0);
+    float downMost = clamp(0.5 / max(dist, 0.1), 0.01, 0.5);
+    if (uCameraPos.y > uWaterLevel && vReflectionRest.w > 0.0 && vReflectionFar.w > 0.0) {
+      vec2 lies = vReflectionRest.xy / vReflectionRest.w * 0.5 + 0.5;
+      upMirror = lies - (vReflectionFar.xy / vReflectionFar.w * 0.5 + 0.5);
+      upMirror /= max(dot(upMirror, upMirror), 1e-9);
+      float under = min(dot(reflectionUv - lies, upMirror), 0.0);
+      reflectionUv -= upMirror / max(dot(upMirror, upMirror), 1e-9) * under;
+    }
+    /*
      * **A wave near a low eye is lifted right out of the mirror's picture**, which is as wide as the picture and no wider: a hand
      * of swell is most of the way to an eye two hands over it, and the foot of the picture was then the air's flat colour or
      * the last row of the mirror drawn down it. What the same look meets where the water rests is in the picture always, being
@@ -653,7 +673,10 @@ void main() {
     }
     /* By less and less towards the edge of the mirror, and by nothing at it: a ripple leads nobody out. */
     vec2 room = clamp(min(reflectionUv, 1.0 - reflectionUv) / 0.044, 0.0, 1.0);
-    reflectionUv += n.xz * mix(0.008, 0.022, fresnel) * room;
+    vec2 ripple = n.xz * mix(0.008, 0.022, fresnel) * room;
+    float sunk = min(dot(ripple, upMirror), 0.0);
+    ripple -= upMirror / max(dot(upMirror, upMirror), 1e-9) * (sunk + downMost * (1.0 - exp(sunk / downMost)));
+    reflectionUv += ripple;
     /*
      * **The mirror is as wide as the picture, so only a wave leads out of it**, by a few hundredths,
      * and there it is folded back: as far in as it was out. Held to the last texel instead, each column of the

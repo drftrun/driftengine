@@ -7,9 +7,10 @@ input, the scene graph, geometry, text and the whole of `@driftengine/physics`, 
 Everything else is a separate package a game adds when it reaches for it.
 
 **Cost: 925.6 KB gzipped, importing `createRenderer`.** Measured by `scripts/size-gate.test.mjs`,
-which fails the build if the figure drifts by more than 3%. That is both backends, and a page downloads
-the one it draws with: 468 KB where that is WebGL2 and 567 KB where it is WebGPU, or 375 KB and 378 KB
-with Brotli, built with Vite 2026-12-31 and counted with every file each of the two asks for.
+which fails the build if the figure drifts by more than 3%. That is the source of both backends, with the comments
+in its shaders. What npm installs has none and says its shaders shortly, and a page downloads the backend it draws
+with: 290 KB where that is WebGL2 and 494 KB where it is WebGPU, or 237 KB and 381 KB with Brotli, built with Vite
+2027-01-01 and counted with every file each of the two asks for.
 
 The manual is at **[driftengine.dev/docs](https://driftengine.dev/docs)**, with an example running
 beside every chapter, and every export is in the

@@ -183,6 +183,7 @@ export type {
   SkyColors,
   TranslucentMeshOptions,
 } from './render/backend/webgl2/renderer.ts';
+export type { SkyStars } from './render/stars.ts';
 /*
  * **The class as well as its two types, from 2026-09-03.** Every renderer holds one and
  * exposes it through `registerPickable` and `pickAt`, so picking has been reachable since

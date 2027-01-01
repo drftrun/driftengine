@@ -16,6 +16,8 @@
 export interface ShaderStore {
   /** Lines of WGSL, each piece once. */
   readonly texts: readonly string[];
+  /** One of `texts` spelled out, in a package as it is published, where they are said with phrases. See `packed.ts`. */
+  readonly text?: (at: number) => string;
   /** Conditions: `+NAME` a switch on, `-NAME` one off, every one of them needed; '' for always. */
   readonly needs: readonly string[];
   /**
@@ -116,7 +118,7 @@ function assemble(
         i += 1;
         running = runs[body[i] as number] ?? false;
       } else if (running) {
-        out.push(texts[piece] as string);
+        out.push(store.text?.(piece) ?? (texts[piece] as string));
       }
     }
   }

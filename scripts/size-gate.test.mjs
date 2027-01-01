@@ -39,9 +39,11 @@ function bundleBytes(fixture) {
          * **Measure the source, and say so rather than inherit it.** Since the default export
          * condition became `dist`, a bundler that is not told otherwise resolves an engine import
          * to a build this gate does not make — and CI never builds, so every fixture failed to
-         * resolve at once. `dist` is a type strip with no code generation, so bundling it would
-         * measure the same bytes anyway; naming the condition keeps the floors comparable to the
-         * ones already recorded and keeps this gate independent of whether anything is built.
+         * resolve at once. Naming the condition keeps the floors comparable to the ones already
+         * recorded and keeps this gate independent of whether anything is built. **What a consumer
+         * installs is smaller than these numbers**: the build takes the comments out of core's
+         * shaders and says the generated ones shortly (`packShaders.mjs`), which was 685 KB gzipped
+         * against 952 for core alone on the day the second was added.
          */
         '--conditions=drift-source',
         /* The real people's data is fetched by a game that has one and counted by itself, below. */

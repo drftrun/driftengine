@@ -69,6 +69,38 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
         step: 0.05,
         ...DRAWN,
       }),
+      number(
+        'stars',
+        'Stars',
+        1,
+        'How many are seen at night: 1 is a clear sky far from any town, 0 is none.',
+        { min: 0, max: 5, step: 0.1, ...DRAWN },
+      ),
+      number('starLight', 'How bright they are', 1, 'Of the stars alone, and not of the moon.', {
+        min: 0,
+        max: 4,
+        step: 0.05,
+        ...DRAWN,
+      }),
+      number(
+        'starTwinkle',
+        'How much they twinkle',
+        0.5,
+        'At 0 they stand still, and at 1 each goes out and comes back.',
+        { min: 0, max: 1, step: 0.05, ...DRAWN },
+      ),
+      number(
+        'milkyWay',
+        'Milky Way',
+        0,
+        'How much of its band is seen: 1 is a night in a desert.',
+        {
+          min: 0,
+          max: 2,
+          step: 0.05,
+          ...DRAWN,
+        },
+      ),
       asset(
         'skyPicture',
         'Picture',

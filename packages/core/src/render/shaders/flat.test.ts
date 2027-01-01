@@ -200,7 +200,7 @@ test('the sky shadow reaching emissive geometry keeps every cap', () => {
    * re-derived, or the emissive path grows its own uncapped copy of the shadow.
    */
   expect(source).toContain('float shadeNdl = max(surfaceNdl, 0.0);');
-  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
+  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance, shadeFaces);');
   expect(source, 'and the direct term still uses the same value').toContain(
     'float direct = ndl * sunShade * sunFacing;',
   );
@@ -1606,7 +1606,7 @@ test("A SURFACE TURNED FROM THE SUN STAYS IN ITS ROOF'S SHADOW, whatever its nor
   expect(source).toMatch(
     /if \(MODEL_SKIN\) \{\s+shadeNdl = 1\.0;[^}]*clamp\(\(0\.150 - surfaceNdl\) \/ 0\.450, 0\.0, 1\.0\);\s+shadeTolerance \+= 0\.140 \* turned \* turned;/,
   );
-  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
+  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance, shadeFaces);');
   expect(source).toContain('float sunFacing = smoothstep(0.0, 0.02, surfaceNdl);');
   /* The band where the fine filter cannot hold still takes the coarse test, not full sun. */
   expect(source).toContain('if (receiverFade <= 0.0) return mix(1.0, coarse, strength);');

@@ -36,6 +36,10 @@ uniform vec3 uMoonColor;
 uniform float uMoonAngularRadius;
 uniform float uMoonPhase;
 uniform float uNightFactor;
+/* How many stars, how bright, how wide and how much they twinkle; their clock and the Milky Way; and the turn of the sky. See stars.ts. */
+uniform vec4 uStars;
+uniform vec4 uStarSky;
+uniform vec4 uStarTurn;
 uniform vec2 uCloudOffset;
 uniform float uCloudAmount;
 uniform vec3 uCloudColor;
@@ -79,6 +83,8 @@ vec3 airLight(vec3 dir, float angle, vec3 body, vec4 light) {
 void main() {
   vec4 world = uInvViewProj * vec4(vNdc, 1.0, 1.0);
   vec3 look = normalize(world.xyz / world.w - uCameraPos);
+  /* How much of the sky a pixel is: asked here, where every pixel asks. */
+  float skyPixel = max(length(dFdx(look)), length(dFdy(look)));
   /* Through a surface overhead that is a window, the sky is where the water bends a look to. */
   vec3 dir = outOfWater(look);
   float angle = asin(clamp(dir.y, -1.0, 1.0));
@@ -104,7 +110,7 @@ void main() {
 
   col += moonLight(dir, smoothstep(-0.04, 0.06, dir.y));
   if (dir.y > 0.0) {
-    col += starLight(dir);
+    col += starLight(dir, skyPixel);
     if (dir.y > 0.02 && uCloudAmount > 0.0) col = mix(col, uCloudColor, cloudCover(dir));
   }
 

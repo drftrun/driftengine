@@ -102,6 +102,7 @@ import {
   type ResolvedAtmosphere,
 } from '../../atmosphere.ts';
 import { AIR_SKY_FIELDS, AirSkyPass } from './airSkyPass.ts';
+import { STAR_FLOATS, resolveStars } from '../../stars.ts';
 import {
   AMBIENT_SH_FLOATS,
   packAmbientSH,
@@ -3700,6 +3701,7 @@ export class WebGPURenderer implements RendererApi {
   private readonly skyLayout: GPUBindGroupLayout;
   /** The sky of real air, made when a scene first draws one. */
   private airSky: AirSkyPass | null = null;
+  private readonly starFloats = new Float32Array(STAR_FLOATS);
   /**
    * A slot a sky draw, as every per-draw resource here is: see `UniformRing` and the 2026-08-27 rule.
    * It was one buffer rewritten at each draw, which gave every sky in an encoder the last camera.
@@ -15696,6 +15698,12 @@ export class WebGPURenderer implements RendererApi {
     f[at('uMoonAngularRadius')] = sky.moonAngularRadius;
     f[at('uMoonPhase')] = sky.moonPhase;
     f[at('uNightFactor')] = sky.nightFactor;
+    resolveStars(sky.stars, this.starFloats);
+    for (let i = 0; i < 4; i += 1) {
+      f[at('uStars') + i] = this.starFloats[i] as number;
+      f[at('uStarSky') + i] = this.starFloats[4 + i] as number;
+      f[at('uStarTurn') + i] = this.starFloats[8 + i] as number;
+    }
     f[at('uCloudOffset')] = sky.cloudOffsetX;
     f[at('uCloudOffset') + 1] = sky.cloudOffsetZ;
     f[at('uCloudAmount')] = sky.clouds ?? 1;

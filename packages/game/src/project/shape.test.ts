@@ -104,6 +104,15 @@ describe('whether something is a project', () => {
     expect(spoiled(change)).toMatch(why);
   });
 
+  it('TAKES A PROGRAM AS LARGE AS ALL OF A GAME’S CODE MAY BE in one file, and no larger', () => {
+    const withCode = (letters: number): string =>
+      spoiled((one) => {
+        (one as Record<string, unknown>)['code'] = { 'code/main.js': ' '.repeat(letters) };
+      });
+    expect(withCode(6 * 1024 * 1024)).toBe('it was taken');
+    expect(withCode(6 * 1024 * 1024 + 1)).toMatch(/code\/main\.js/);
+  });
+
   it('refuses what is not a project at all', () => {
     for (const one of [null, 3, 'game', [], {}]) expect(shaped(one)).toHaveProperty('why');
   });

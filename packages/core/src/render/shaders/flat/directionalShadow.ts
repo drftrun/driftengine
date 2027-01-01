@@ -13,11 +13,34 @@ import {
 } from '../../shadowMap.ts';
 import { FROST_RADIUS_CAP, FROST_SPREAD } from '../../glassShadow.ts';
 
+/** Whether the card reads the sun's shadow four texels at a time: see `sunFours`. Declared ahead of it, where every permutation does, and only in what WebGPU is given. */
+export const SUN_FOURS_GLSL = `
+#if FOURS
+const bool SUN_FOURS = true;  // wgsl:override
+#endif
+`;
+
 export const DIRECTIONALSHADOW_GLSL = `/* Taps this close together are one answer. See TAPS_AGREE in shadowMap.ts. */
 const float TAPS_AGREE = ${TAPS_AGREE};
-vec2 receiverPlaneDepthGradient(vec3 p) {
+/*
+ * **Of a surface that turns within the reach of the filter the smooth plane is followed, and not the triangle's.** A read lands a texel or two away, which on a shirt or a neck is not on this
+ * triangle any more but on one beside it, and what those follow on the whole is the smooth normal. Each followed as its own plane, a triangle that happens to lie edge-on to the sun carried
+ * its reads a hand's breadth toward it, past whatever shaded it: bright triangles all over a belly that the chest shaded, and along the side of every neck.
+ *
+ * A step along the smooth plane climbs by what the normal has of the step, over what it has of the sun: \`lifts\`, in the map's depth, nothing at all where triangle and normal agree, so a box and a
+ * wall are as they were. What it gives up is a large flat side with the normals of a round thing, a column of six sides: there the triangle is right, so this comes
+ * in only where the normal turns by a tenth of a radian and more within that reach, and is all of it at a quarter; or where the triangle lies thirteen to twenty-six degrees off what its normal says,
+ * which is one that stands askew in a surface and, of a round thing, one of fewer than eight sides.
+ */
+float sunSmooth(float reachMetres, float askew) {
+  float turns = length(fwidth(vNormal)) / max(length(fwidth(vWorldPos)), 1e-6);
+  return max(smoothstep(0.10, 0.25, turns * reachMetres), askew);
+}
+vec2 receiverPlaneDepthGradient(vec3 p, vec2 lifts) {
   vec3 dx = dFdx(p);
   vec3 dy = dFdy(p);
+  dx.z += lifts.x;
+  dy.z += lifts.y;
   float determinant = dx.x * dy.y - dx.y * dy.x;
   /*
    * **A relative floor, because the absolute one it replaces could not fire.**
@@ -35,7 +58,9 @@ vec2 receiverPlaneDepthGradient(vec3 p) {
    * and that is the configuration the bands were reported in.
    */
   float conditioning = length(dx.xy) * length(dy.xy);
-  if (abs(determinant) < 1e-4 * conditioning) return vec2(0.0);
+  /* One that is all but edge-on and followed by its normal has no two ways across the map left to reckon that from: single bright specks. */
+  float least = lifts == vec2(0.0) ? 1e-4 : 0.03;
+  if (abs(determinant) < least * conditioning) return vec2(0.0);
   return vec2(
     (dx.z * dy.y - dx.y * dy.z) / determinant,
     (dx.x * dy.z - dx.z * dy.x) / determinant
@@ -125,7 +150,8 @@ float sunLeeway(float away, float spread) {
 /*
  * **The same square read four texels at a time**, where a device can: the depths are the same ones, and so is what each counts, and it is
  * four reads where sixteen were. On a phone sixteen reads a layer were over half of what a small lit scene took. It is in what WebGPU is
- * given and in nothing WebGL2 is: \`textureGather\` is of GLSL ES 3.10. How much of the light is there, and how much was asked, for \`q\` squares of two.
+ * given and in nothing WebGL2 is: \`textureGather\` is of GLSL ES 3.10. **And on no Intel card**, where \`SUN_FOURS\` is off: sixteen depths at once are more than it has registers for,
+ * and a plain wall kept fourteen of them in memory for it, where what is drawn next can read them (registers.ts). How much of the light is there, and how much was asked, for \`q\` squares of two.
  */
 vec2 sunFours(vec3 p, vec2 gradient, vec2 low, vec2 cell, float reach, float limit, float slack, float span, int squares, float layer) {
   float onGround = length(uDirectionalDir.xz) * span;
@@ -170,9 +196,11 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   float slopeLimit = 13.9 / uShadowMapSize;
   float slack = tolerance / span;
 #if FOURS
-  if (spread <= 0.0) {
-    vec2 fours = sunFours(pm, gradient, low, cell, reach, slopeLimit, slack, span, aside > 2 ? 4 : 1, ${SUN_DYNAMIC_LAYER}.0);
-    return fours.x / max(fours.y, 1e-4);
+  if (SUN_FOURS) {
+    if (spread <= 0.0) {
+      vec2 fours = sunFours(pm, gradient, low, cell, reach, slopeLimit, slack, span, aside > 2 ? 4 : 1, ${SUN_DYNAMIC_LAYER}.0);
+      return fours.x / max(fours.y, 1e-4);
+    }
   }
 #endif
   float lit = 0.0;
@@ -203,8 +231,8 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   return lit / max(taken, 1e-4);
 }
 
-/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: \`uShadowLimits.z\` for a surface (see the filter below). */
-float shadowFactor(float directionalNdl, float tolerance) {
+/* \`faces\` is the surface's smooth normal, or nothing where that says nothing of where the surface lies, as on a strand of hair. \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: \`uShadowLimits.z\` for a surface (see the filter below). */
+float shadowFactor(float directionalNdl, float tolerance, vec3 faces) {
   if (uShadowStrength <= 0.0) return 1.0;
 
   /*
@@ -232,7 +260,13 @@ float shadowFactor(float directionalNdl, float tolerance) {
    */
   vec3 p = vLightPos.xyz;
   p = p * 0.5 + 0.5;
-  vec2 depthGradient = receiverPlaneDepthGradient(p);
+  vec3 across = dFdx(vWorldPos);
+  vec3 along = dFdy(vWorldPos);
+  vec3 flatSide = cross(across, along);
+  float upright = dot(faces, flatSide);
+  float askew = 1.0 - smoothstep(0.80, 0.95, upright * upright / max(dot(flatSide, flatSide), 1e-24));
+  vec2 lifts = vec2(dot(faces, across), dot(faces, along)) / max(dot(faces, uDirectionalDir), 0.12);
+  vec2 depthGradient = receiverPlaneDepthGradient(p, lifts * sunSmooth(uShadowLimits.z, askew) / uShadowDepthSpan);
   /* The moving layer's own place and plane where it has a matrix of its own (movingSun.ts), taken
      here beside the static layer's for the same reason: above every varying-dependent return. */
   vec3 pm = p;
@@ -241,7 +275,7 @@ float shadowFactor(float directionalNdl, float tolerance) {
   vec2 movingPixel = pixel;
   if (MOVING_SUN) {
     pm = movingSunAt();
-    movingGradient = receiverPlaneDepthGradient(pm);
+    movingGradient = receiverPlaneDepthGradient(pm, lifts * sunSmooth(uShadowLimits.w, askew) / movingSunSpan());
     movingPixel = sunPixel(pm.xy);
   }
 
@@ -385,18 +419,21 @@ float shadowFactor(float directionalNdl, float tolerance) {
   float dynamicLit = 0.0;
   float taken = 0.0;
 #if FOURS
-  bool isRead = spread <= 0.0;
-  if (isRead && near < 1.0) {
-    int squares = aside > 2 ? 4 : 1;
-    vec2 fours = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_STATIC_LAYER}.0);
-    staticLit = fours.x;
-    taken = fours.y;
-    peeledLit = taken;
-    dynamicLit = taken;
-    if (peel) peeledLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_PEELED_LAYER}.0).x;
-    if (MOVING_SUN) {
-    } else if (movers) {
-      dynamicLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_DYNAMIC_LAYER}.0).x;
+  bool isRead = false;
+  if (SUN_FOURS) {
+    isRead = spread <= 0.0;
+    if (isRead && near < 1.0) {
+      int squares = aside > 2 ? 4 : 1;
+      vec2 fours = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_STATIC_LAYER}.0);
+      staticLit = fours.x;
+      taken = fours.y;
+      peeledLit = taken;
+      dynamicLit = taken;
+      if (peel) peeledLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_PEELED_LAYER}.0).x;
+      if (MOVING_SUN) {
+      } else if (movers) {
+        dynamicLit = sunFours(p, depthGradient, low, cell, reach, slopeLimit, slack, uShadowDepthSpan, squares, ${SUN_DYNAMIC_LAYER}.0).x;
+      }
     }
   }
 #endif

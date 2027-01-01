@@ -33,6 +33,7 @@ import { RADIANS, linearColor } from '../runtime/math.ts';
 import { WIND_BEARING, windSpeed } from '../runtime/sea.ts';
 import type { CloudCare } from '../quality.ts';
 import type { Play } from '../runtime/play.ts';
+import { starsOf } from './starsOf.ts';
 import { lastStrike, strikePlace } from './lightning.ts';
 import type { ReadSky } from './panorama.ts';
 import { Weather } from './weather.ts';
@@ -66,6 +67,7 @@ let table: Promise<SkyAir['table']> | null = null;
 export class Air {
   readonly env: Environment;
   readonly sky: SkyColors;
+  private readonly stars = { pole: [0, 1, 0] as [number, number, number] };
   /** From 0 by day to 1 at night, for lamps that wait for the dark. */
   night = 0;
   readonly wind = createWindField();
@@ -125,6 +127,7 @@ export class Air {
       cloudOffsetX: 0,
       cloudOffsetZ: 0,
       clouds: 0,
+      stars: this.stars,
     };
     table ??= airTableInWorker({ altitude: 120 });
     void table.then((made) => {
@@ -187,6 +190,7 @@ export class Air {
     this.sky.cloudOffsetX = this.wind.driftX;
     this.sky.cloudOffsetZ = this.wind.driftZ;
     env.surfaceTime = seconds;
+    starsOf(w, SITE.latitudeDeg, seconds, this.stars);
 
     const strength = Number(w['sun']) * (1 - gloom * 0.8);
     const ambient = Number(w['ambient']) * (1 - gloom * 0.35);

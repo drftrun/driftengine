@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   tryOut,
   NO_INPUT,
@@ -10,6 +10,9 @@ import {
 } from '@driftengine/game';
 import type { ComponentData, Cue, InputFrame, ProjectData, Triple } from '@driftengine/game';
 import { TEMPLATES } from './index.ts';
+
+/* A whole race is driven here, step by step: 22 to 28 seconds beside the rest of the suite, which is too near to the thirty it had. */
+vi.setConfig({ testTimeout: 120_000 });
 
 interface Run {
   readonly play: Play;

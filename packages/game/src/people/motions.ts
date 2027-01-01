@@ -468,7 +468,8 @@ export const MOTIONS = {
     4,
     rowOf(
       {
-        ...both({ Leg: 88, Knee: 88, LegOut: 8, Arm: 24, Elbow: 62, ArmRoll: 4, ArmOut: 6 }),
+        ...both({ Leg: 88, Knee: 88, LegOut: 8 }),
+        ...both({ Arm: 1, ArmOut: 17, ArmRoll: 19, Elbow: 83, Wrist: 4, Hand: 46, Fist: 0.2 }),
         spineLean: 6,
       },
       STAND,

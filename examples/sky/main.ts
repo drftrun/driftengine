@@ -27,7 +27,14 @@ import {
   selectPointLights,
   srgbColor,
 } from '@driftengine/core';
-import type { PointLightSource, ShadowCasters, SkyAir, SkyColors, Vec3 } from '@driftengine/core';
+import type {
+  PointLightSource,
+  ShadowCasters,
+  SkyAir,
+  SkyColors,
+  SkyStars,
+  Vec3,
+} from '@driftengine/core';
 import { flag, flagNumber, openStage } from '../common/stage';
 
 const stage = await openStage({ outputTransform: 'aces', directionalShadows: true });
@@ -116,6 +123,26 @@ const light = createDaylightState();
 // #endregion
 const WRITTEN = flag('look', 'air') === 'palette';
 
+// #region stars
+/** A night far from any town. The sky's pole is forty degrees up in the north, which is -z here. */
+const stars: SkyStars = {
+  amount: flagNumber('stars', 1.5),
+  twinkle: flagNumber('twinkle', 0.6),
+  milkyWay: flagNumber('milkyway', 0.6),
+  pole: [
+    0,
+    Math.sin((SITE.latitudeDeg * Math.PI) / 180),
+    -Math.cos((SITE.latitudeDeg * Math.PI) / 180),
+  ],
+};
+
+/** They twinkle by the seconds that pass and go round with the hour, the way the sun does. */
+function turnStars(seconds: number, hour: number): void {
+  stars.clock = seconds;
+  stars.turn = (-hour * Math.PI) / 12;
+}
+// #endregion
+
 const env = createEnvironment({ fogHeightFalloff: 0.02 });
 const sky: SkyColors = {
   top: srgbColor(0, 0, 0),
@@ -131,6 +158,7 @@ const sky: SkyColors = {
   nightFactor: 0,
   cloudOffsetX: 0,
   cloudOffsetZ: 0,
+  stars,
 };
 
 /** The set: a low hill and a ring of stones, with two lamps at the gap. */
@@ -246,6 +274,7 @@ stage.run({
     sky.moonPhase = celestial.moonPhase;
     env.nightFactor = celestial.nightFactor;
     // #endregion
+    turnStars(time, hour);
     const body = WRITTEN ? lightFromPalette() : lightFromAir();
     sky.cloudOffsetX = time * 1.5;
     sky.cloudOffsetZ = time * 0.6;

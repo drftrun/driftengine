@@ -531,7 +531,9 @@ export const MAIN_GLSL = `void main() {
       float turned = clamp((${SKIN_TURNS_FROM.toFixed(3)} - surfaceNdl) / ${SKIN_TURNS_OVER.toFixed(3)}, 0.0, 1.0);
       shadeTolerance += ${SKIN_THICK.toFixed(3)} * turned * turned;
     }
-    float sunShade = shadowFactor(shadeNdl, shadeTolerance);
+    /* A card of hair has the normals of a head and lies as it likes. */
+    vec3 shadeFaces = MODEL_HAIR ? vec3(0.0) : normalize(vNormal) * (backFace ? -1.0 : 1.0);
+    float sunShade = shadowFactor(shadeNdl, shadeTolerance, shadeFaces);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));
 #else
