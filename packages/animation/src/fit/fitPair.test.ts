@@ -79,7 +79,8 @@ describe('two who hold each other', () => {
       });
       /* It was nine to eleven centimetres of forearm, and nothing said so. */
       for (const { arm, hand } of fitted.inside) {
-        expect(arm).toBeLessThan(0.02);
+        /* An arm that is round somebody is pressed in by no more than flesh gives; a hand lies on them. */
+        expect(arm).toBeLessThan(0.03);
         expect(hand).toBeLessThan(0.02);
       }
       for (const off of fitted.off) expect(off).toBeLessThan(0.02);
@@ -163,6 +164,49 @@ describe('two who hold each other', () => {
         }
     return near;
   };
+
+  it('A PLACE ON A THIGH IS ON THAT THIGH, though their chest is before it: come in from outside to the first of them there was it was on the chest, and in the air as the leg came down', () => {
+    const folds = clipOf(2, (t) => {
+      const pose = standing();
+      bent(pose, 'rightThigh', X, -118 + 60 * smooth((t - 1.45) / 0.35));
+      bent(pose, 'rightShin', X, 70);
+      return pose;
+    });
+    const fitted = fitPair(
+      sideOf(embraces(0, 60), { isRound: true }),
+      sideOf(folds, { isRound: true }),
+      {
+        place: [0, 0.42, Math.PI],
+        holds: [
+          {
+            by: 0,
+            hand: 'left',
+            on: 'rightThigh',
+            along: 0.6,
+            from: [0, 0, 1],
+            starts: 0.9,
+            ends: 1.9,
+          },
+        ],
+      },
+    );
+    for (const t of [1, 1.2, 1.4, 1.6, 1.85]) {
+      const [hip, knee] = ['rightThigh', 'rightShin'].map((name) =>
+        seenAt(sampled(fitted.clips[1], t, REST) as Pose, at(0, 0.42, Math.PI), name),
+      ) as [V, V];
+      const hand = seen(fitted, 0, t, 'leftHand');
+      const bone = knee.map((x, c) => x - hip[c]!);
+      const long = bone.reduce((sum, x) => sum + x * x, 0);
+      const on = Math.max(
+        0,
+        Math.min(1, bone.reduce((sum, x, c) => sum + x * (hand[c]! - hip[c]!), 0) / long),
+      );
+      const off = Math.hypot(...hip.map((x, c) => x + bone[c]! * on - hand[c]!));
+      /* A thigh is some 8 cm thick from its bone, and a wrist some 7 over what its palm lies on. */
+      expect(off, `${t}`).toBeLessThan(0.17);
+    }
+    expect(fitted.off[0]).toBeLessThan(0.03);
+  });
 
   /** Who is held bends their back in and out of it, by the joint under the one that is held. */
   const sways = (): AnimationClip =>

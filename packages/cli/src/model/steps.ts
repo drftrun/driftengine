@@ -5,6 +5,7 @@ import { Refusal } from '../task.ts';
 import { CHANGE_STEPS } from './changes.ts';
 import { SHAPE_STEPS } from './shapes.ts';
 import { type Model, type ModelHands, type Step, type Told, checked } from './step.ts';
+import { SHEET_STEPS } from './onSheets.ts';
 import { SURFACE_STEPS } from './surface.ts';
 import { USE_STEPS } from './uses.ts';
 import { ROOM_STEPS } from './rooms.ts';
@@ -21,6 +22,7 @@ export const STEPS: readonly Step[] = [
   ...ROOM_STEPS,
   ...WORN_STEPS,
   ...SURFACE_STEPS,
+  ...SHEET_STEPS,
   ...MOVE_STEPS,
   ...USE_STEPS,
   ...PEOPLE_STEPS,

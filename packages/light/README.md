@@ -3,7 +3,7 @@
 The light of a level, traced beforehand and made into the pages a lightmap is drawn from, in Node or in a page, with no other
 program.
 
-**35,656 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/light-only.ts`. No game has it
+**40,226 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/light-only.ts`. No game has it
 in it: it is for whoever makes one, in a build step, a tool or an editor.
 
 Most of the time it is a command, of `@driftengine/cli`:

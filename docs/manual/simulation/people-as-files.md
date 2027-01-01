@@ -114,7 +114,7 @@ They are drawn out of each other, and each hold is laid on the skin, for every t
 
 ## Hair, a head and clothes
 
-Six of the [steps for models](../content/models-by-steps.md) are for people. They work on somebody made here and on a character of
+Seven of the [steps for models](../content/models-by-steps.md) are for people. They work on somebody made here and on a character of
 yours:
 
 ```json
@@ -137,6 +137,8 @@ yours:
   there however they bend.
 - **`drape`** gives a garment its folds. It is sewn a little larger than it lies, `full`, let fall once on whoever wears it, and how it
   comes to rest is kept as a normal map.
+- **`hold`** is for what bends and was made elsewhere: a shoe that was melted out of three shapes, a glove, a garment of yours. Each of its corners
+  goes with what the skin nearest to it goes with.
 - **`fit`** is for what is stiff, such as a holster or a plate: it goes on one bone and never bends, and is moved out until none of
   it is in the body.
 

@@ -192,6 +192,46 @@ test('A SECOND BAKE LIES OVER THE FIRST, page by page, as strong as the one obje
   said.mockRestore();
 });
 
+test('LAMPS THAT THE FILE SWITCHES BY THEMSELVES LIE OVER THEIR PAGE, each part as strong as its own group, and one without any reads its page alone', async () => {
+  const given: { second?: { irradiance: Uint32Array } }[] = [];
+  const at = device();
+  (at.renderer as unknown as { createLightmap(page: unknown): unknown }).createLightmap = (one) => (
+    given.push(one as never),
+    { kind: 'page' }
+  );
+  const over: DrftLightPage = {
+    ...page(8),
+    irradiance: new Uint32Array(32).fill(9),
+    holds: ['lamps'],
+  };
+  const own: DrftLightPage = { ...page(8), holds: ['sky'] };
+  const shop = { strength: 0.5 };
+  const light = new LightPages(at.renderer, { lightSwitches: { shop } });
+  const second = (group: string) => ({ page: 0, group });
+  light.bound([
+    { ...bind(0, 1), second: second('shop') },
+    { ...bind(1, 1), second: second('office') },
+    bind(2, 1),
+    { ...bind(3, 1), second: second('shop') },
+  ]);
+  light.arrived(over, 0);
+  expect(light.isBusy, 'it goes with the page it lies over').toBe(false);
+  light.arrived(own, 1);
+  light.uploadNext();
+  expect(given).toHaveLength(1);
+  expect(given[0]?.second?.irradiance[0]).toBe(9);
+  expect(light.of(0)?.model.second).toBe(shop);
+  expect(light.of(1)?.model.second).toBe(light.switches.office);
+  expect(light.switches.office).toEqual({ strength: 1 });
+  expect(light.of(2)?.model.second).toBeNull();
+  expect(light.of(0)?.model.holds).toEqual(['sky', 'lamps']);
+  /* Those of one group join into one draw, and no others do. */
+  expect(light.keyOf(0)).toBe(light.keyOf(3));
+  expect(new Set([0, 1, 2].map((mesh) => light.keyOf(mesh))).size).toBe(3);
+  expect(light.of(0)?.model).toBe(light.of(3)?.model);
+  expect(light.bytes).toBe(8 * 4 * 16);
+});
+
 test('A PAGE AND A PICTURE THE CARD LOST COME OUT OF THE FILE ONCE MORE, made as they were, and only then is it read again', async () => {
   const words = (seed: number, count: number): Uint32Array =>
     Uint32Array.from({ length: count }, (_, i) => Math.imul(i + seed, 0x9e3779b1) >>> 5);

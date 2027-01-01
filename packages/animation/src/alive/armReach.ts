@@ -118,6 +118,11 @@ export class ArmReach {
     this.elbow = new ElbowSwing(joints, person, side, rest, this.wrist, spares);
   }
 
+  /** From shoulder to wrist, stretched, in metres. */
+  get long(): number {
+    return this.elbow.upper + this.elbow.lower;
+  }
+
   /** Forget where the elbow was: the body was put somewhere else, or the hand lets go of one thing and goes to another far from it. */
   forget(): void {
     this.elbow.forget();

@@ -4,6 +4,7 @@ import { setViewport } from './glViewport.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
 import type { Vec3 } from '../math/color.ts';
 import { Camera } from './camera.ts';
+import { MirrorSamples } from './mirrorSamples.ts';
 import {
   mirrorCamera,
   reflectionClipPlane,
@@ -25,6 +26,10 @@ export class PlanarReflection {
    * mirror is drawn as the frame is, linear until the frame's end grades it, and in eight bits a colour over 1 was cut.
    */
   keepsRange = false;
+  /** Samples a pixel, as the frame it is part of has: set before each use. */
+  samples = 1;
+  private several = 1;
+  private readonly multi = new MirrorSamples();
   /** Whether the texture is of half floats now, and whether this card has refused one. */
   private halfFloats = false;
   private refusesHalfFloats = false;
@@ -113,7 +118,7 @@ export class PlanarReflection {
     mirrorCamera(source, planeY, this.width / this.height, reflected);
     reflectionClipPlane(source.position[1] ?? 0, planeY, this.clipPlane);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.multi.framebuffer ?? this.framebuffer);
     setViewport(gl, 0, 0, this.width, this.height);
     gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -121,6 +126,7 @@ export class PlanarReflection {
   }
 
   end(gl: WebGL2RenderingContext): void {
+    this.multi.bringDown(gl, this.framebuffer, this.width, this.height, this.discardResolved);
     /*
      * **The mirror's depth is finished with the moment the mirror is.**
      *
@@ -144,6 +150,7 @@ export class PlanarReflection {
   }
 
   dispose(gl: WebGL2RenderingContext): void {
+    this.multi.dispose(gl);
     gl.deleteFramebuffer(this.framebuffer);
     gl.deleteRenderbuffer(this.depth);
     gl.deleteTexture(this.texture);
@@ -179,7 +186,14 @@ export class PlanarReflection {
       this.size,
     );
     const halfFloats = this.keepsRange && !this.refusesHalfFloats;
-    if (width === this.width && height === this.height && halfFloats === this.halfFloats) return;
+    if (
+      width === this.width &&
+      height === this.height &&
+      halfFloats === this.halfFloats &&
+      this.several === this.samples
+    )
+      return;
+    this.several = this.samples;
 
     this.halfFloats = halfFloats;
     this.width = width;
@@ -249,5 +263,6 @@ export class PlanarReflection {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    this.multi.fit(gl, this.samples, format, width, height);
   }
 }

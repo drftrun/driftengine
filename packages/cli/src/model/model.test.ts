@@ -340,7 +340,7 @@ test('A MISTAKE IS TOLD WITH ITS STEP AND WHAT WOULD BE RIGHT, and nothing is ha
   expect(await refusal({ do: 'move', what: 'crate', by: [0, 1, 0], how: 1 })).toMatch(
     /takes no "how"/,
   );
-  expect(await refusal({ do: 'melt' })).toMatch(/no step called "melt"/);
+  expect(await refusal({ do: 'dissolve' })).toMatch(/no step called "dissolve"/);
   expect(await refusal({ do: 'surface', colour: 'red' })).toMatch(/a colour, as "#8a5a33"/);
 });
 

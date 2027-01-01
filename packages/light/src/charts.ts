@@ -10,6 +10,7 @@
 import { takeVertices } from '@driftengine/assets';
 import type { MeshData } from '@driftengine/drft';
 
+/** A stretch of a mesh's surface pressed onto a plane: one piece of what is laid out on a page. */
 export interface Chart {
   /** Which triangles of the mesh it has. */
   readonly triangles: Uint32Array;
@@ -18,6 +19,7 @@ export interface Chart {
   readonly height: number;
 }
 
+/** A mesh cut into charts, each flat and in metres from its own corner. */
 export interface Unfolded {
   /** The mesh with a vertex of its own for every chart that needs one. `lightmapUvs` are metres from its chart's corner. */
   readonly mesh: MeshData;

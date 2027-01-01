@@ -588,8 +588,9 @@ function checkBinds(
   meshes: DrftSource['meshes'],
 ): void {
   const bound = new Set<number>();
-  for (const { mesh: ordinal, page } of binds) {
+  for (const { mesh: ordinal, page: own, second } of binds) {
     const mesh = meshes[ordinal];
+    const page = Math.max(own, second?.page ?? 0);
     if (mesh === undefined || page >= pages)
       throw new DrftError(
         `light is bound from page ${page} to mesh ${ordinal}, and there are ${pages} pages and ${meshes.length} meshes`,

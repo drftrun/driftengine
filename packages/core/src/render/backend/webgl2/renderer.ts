@@ -8152,6 +8152,7 @@ export class WebGL2Renderer implements RendererApi {
        */
       if (this.planarReflection !== null) {
         this.planarReflection.keepsRange = this.sceneTarget?.keepsRange ?? false;
+        this.planarReflection.samples = this.quality.sceneSamples;
         this.planarReflection.prepare(this.gl, width, height);
       }
     }
@@ -8638,6 +8639,7 @@ export class WebGL2Renderer implements RendererApi {
         return;
       case 'sceneSamples': {
         this.sceneTarget?.setSamples(quality.sceneSamples);
+        if (this.planarReflection !== null) this.planarReflection.samples = quality.sceneSamples;
         const samples = this.sceneTarget?.sampleCount ?? 1;
         const float = quality.hdrScene && this.gl.getExtension('EXT_color_buffer_float') !== null;
         for (const mirror of this.mirrors) mirror.retarget(float, samples);

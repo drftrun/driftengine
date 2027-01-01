@@ -5,7 +5,8 @@
 import type { DrftLightPage, DrftLightSamples, LightKind } from '@driftengine/drft';
 import { packRgb9e5 } from '@driftengine/core';
 import { type Cells, KEPT, lay } from './clean.ts';
-import type { Box } from './packing.ts';
+import type { CornersOn } from './corners.ts';
+import type { LaidPage } from './layout.ts';
 import type { Colour } from './scene.ts';
 import { TILT } from './traceData.ts';
 
@@ -24,7 +25,9 @@ export interface Grade {
 export interface LightParts {
   /** `sun`, `bounce`, `sky`, every group of lamps, `glow`. */
   readonly names: readonly string[];
-  readonly pages: readonly Box[];
+  readonly pages: readonly LaidPage[];
+  /** Where on them the corners are of what has its light there: `takeCorners` reads them off once a page is made. */
+  readonly corners?: readonly CornersOn[];
   /** Where each cell is and how the surface faces there. */
   readonly cells: Pick<Cells, 'page' | 'at' | 'normals'>;
   /** `KEPT` numbers a cell, a list for each part. */
@@ -49,7 +52,7 @@ export function grade(
   const { cells, pages } = raw;
   const count = cells.at.length;
   const sum = new Float32Array(count * KEPT);
-  const kinds = new Set<LightKind>();
+  const kinds = pages.map(() => new Set<LightKind>());
   raw.names.forEach((name, part) => {
     const by = strength[name] ?? 1;
     const colour = tint[name] ?? [1, 1, 1];
@@ -59,12 +62,19 @@ export function grade(
     for (let i = 0; i < one.length && !any; i += KEPT)
       any = one[i]! > 0 || one[i + 1]! > 0 || one[i + 2]! > 0;
     /* A sky that is on nowhere is still in the page: whoever draws would add his own to it otherwise. */
+    const isOut = pages.map(({ without = [] }) => without.includes(name));
     if (any || name === 'sky' || name === 'bounce')
-      kinds.add(
-        name === 'sun' || name === 'bounce' || name === 'sky' || name === 'glow' ? name : 'lamps',
-      );
+      kinds.forEach((held, page) => {
+        if (!isOut[page])
+          held.add(
+            name === 'sun' || name === 'bounce' || name === 'sky' || name === 'glow'
+              ? name
+              : 'lamps',
+          );
+      });
     if (!any) return;
     for (let i = 0; i < count; i++) {
+      if (isOut[cells.page[i]!]) continue;
       const at = i * KEPT;
       const was = luma(one[at]!, one[at + 1]!, one[at + 2]!);
       const [r, g, b] = [0, 1, 2].map((c) => one[at + c]! * colour[c]! * by) as [
@@ -80,12 +90,12 @@ export function grade(
     }
   });
   const floor = typeof least === 'number' ? [least, least, least] : least;
-  const out = pages.map(({ width, height }) => ({
+  const out = pages.map(({ width, height }, page) => ({
     width,
     height,
     irradiance: new Uint32Array(width * height),
     direction: new Uint8Array(width * height * 4).fill(128),
-    holds: [...kinds],
+    holds: [...kinds[page]!],
   }));
   /* As it is from `clean`, and as light that was traced before 4.35.0 is not. */
   lay(cells.normals, sum);
@@ -165,6 +175,11 @@ export function grade(
     return [cells.normals[at]!, cells.normals[at + 1]!, cells.normals[at + 2]!];
   }
 }
+
+/** What any of the pages holds, which is what the air has: a page may leave out what it is not to have. */
+export const heldBy = (pages: readonly DrftLightPage[]): readonly LightKind[] => [
+  ...new Set(pages.flatMap(({ holds }) => holds ?? [])),
+];
 
 /** The light in the air by the same strengths and tints; what is on the pages is what is in it. */
 export function gradeSamples(

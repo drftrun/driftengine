@@ -177,3 +177,45 @@ test('and a card that will not draw into half floats has the mirror of eight bit
   const formats = calls.filter((call) => call.name === 'texImage2D').map((call) => call.args[2]);
   expect(formats, 'and is not asked again').toEqual([gl.RGBA16F, gl.RGBA8, gl.RGBA8]);
 });
+
+/**
+ * **A mirror has the samples of the frame it is part of**, which on WebGPU it has by the frame's own pipelines. With one on this
+ * backend a bar thinner than its pixels was a row of dashes before a bright sky.
+ */
+test('IN A FRAME OF SEVERAL SAMPLES THE MIRROR IS DRAWN WITH AS MANY AND BROUGHT DOWN, and with one it makes nothing for it', () => {
+  const { gl, calls } = recordingGl(COMPLETE);
+  const several = new Proxy(gl, {
+    get: (target, name: string) => {
+      if (name === 'getParameter') return () => 4;
+      if (
+        [
+          'renderbufferStorageMultisample',
+          'blitFramebuffer',
+          'deleteFramebuffer',
+          'deleteRenderbuffer',
+        ].includes(name)
+      )
+        return (...args: unknown[]) => calls.push({ name, args });
+      return Reflect.get(target, name) as unknown;
+    },
+  });
+  const named = (name: string): unknown[][] =>
+    calls.filter((call) => call.name === name).map((call) => call.args);
+  const mirror = new PlanarReflection(several, 1, 4096);
+  mirror.prepare(several, 640, 360);
+  mirror.end(several);
+  expect(named('renderbufferStorageMultisample')).toEqual([]);
+  expect(named('blitFramebuffer')).toEqual([]);
+  mirror.samples = 8;
+  mirror.prepare(several, 640, 360);
+  mirror.prepare(several, 640, 360);
+  /* Colour and depth, once, and no more of them than the card has. */
+  expect(named('renderbufferStorageMultisample').map(([, count]) => count)).toEqual([4, 4]);
+  mirror.end(several);
+  expect(named('blitFramebuffer')).toHaveLength(1);
+  mirror.samples = 1;
+  mirror.prepare(several, 640, 360);
+  mirror.end(several);
+  expect(named('deleteRenderbuffer')).toHaveLength(2);
+  expect(named('blitFramebuffer')).toHaveLength(1);
+});

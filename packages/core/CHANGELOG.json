@@ -1,5 +1,102 @@
 [
   {
+    "version": "4.35.4",
+    "date": "2027-01-01",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/light",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "text": "`driftengine light` bakes lamps that are switched by themselves, each group of them for its own rooms, into one file. Name the groups in the grade, `{ \"switched\": [\"shop\", \"office\"] }`, and the loader has them by name: `level.lightSwitches.shop.strength = 0` puts one out, with its bounced light and its shadows, and the next frame shows it. Every wall has the group that lights it most over its own light, and a mesh is cut where the ground of one ends; nothing is traced again for it. What of one group falls on the ground of another is left out, and the command says how much that is. It is for lamps with a wall or a doorway between them: on one open floor the line of the cut is seen. The format is 1.33 for it, and an older reader has the level with those lamps out.",
+        "short": "Baked lamps that go on and off by themselves, room by room, in one file: `\"switched\"` in the grade of `driftengine light`, and `lightSwitches` of the loader."
+      },
+      {
+        "kind": "added",
+        "text": "Five steps for `driftengine model` and the workshop, for parts that come from somewhere else or are made of simple shapes. `finer` makes four triangles of each and a rough shape round, with its picture, its weights and every edge sharper than you say where they were. `melt` makes one soft skin out of closed shapes that touch, a shoe out of a ball, a box and a post. `hold` has a part go with the bones the skin nearest to it goes with. `unfold` lays parts out on one sheet, each piece as large as it is, turned and pushed into the hollows of the others: 57 to 71 % of a sheet was used by clothes, shoes and a whole body. `cast` draws what a detailed part looks like onto a plain one that lies over it: its relief, how shut in each place is, and its colours.",
+        "short": "Five model steps: `finer` and rounder, `melt` shapes into one skin, `hold` a part like the skin under it, `unfold` parts onto one sheet, `cast` detail onto fewer triangles."
+      },
+      {
+        "kind": "added",
+        "text": "`unfold` takes several parts at once and draws the pictures they had onto the sheet they share, with the slopes of a weave turned to how it lies there. `join` then makes one part of them, now of parts that bones move as well: a sweater and its bands are drawn at once and look as before.",
+        "short": "A garment and its bands in one draw: `unfold` puts both on one sheet with the pictures they had, and `join` takes parts that bones move."
+      },
+      {
+        "kind": "fixed",
+        "text": "Two people fitted to each other by their skins. 4.35.3 kept legs out of each other by a pass of its own, which drew some pairs nearer together and made six throws worse than they had been, so what it said of a third less was true of the throws it was measured on and not of all. Legs count now as it is chosen how two people stand, the pass goes no nearer than bodies and hands allow, and the better of the two is kept. An arm that is in the other one goes round them as it is bent before it is pushed out of them, and no longer comes out straight. On 62 hard throws between people of eleven sizes, against 4.35.3: legs in the other one 15 % less, blows that miss 10 to 7, and arms much straighter than recorded 13 % less often. It takes about a twelfth longer.",
+        "short": "Two people fitted to each other: legs 15 % less in each other on 62 hard throws, fewer blows that miss, and arms that go round somebody bent and not held out straight."
+      },
+      {
+        "kind": "fixed",
+        "text": "A hand that holds a thigh was put on whatever stood before that thigh. Its place was looked for from outside, and where a leg is drawn up the first thing met there is the chest: the hand held a spot thirty centimetres from the bone, which then went along with the leg into the air. It is looked for on the part that is named and what joins it, and a hand is brought back to it once more where the skin moves under it. Of 217 holds, those more than two centimetres off went from 18 to 13, and the worst that was looked at from 67 mm to 18.",
+        "short": "A hand that holds a drawn up leg is on that leg: its place was taken on the chest before it, and hung in the air as the leg came down."
+      },
+      {
+        "kind": "fixed",
+        "text": "Where a hand holds somebody through a whole throw, its elbow is chosen for all of it. One that was good in most pictures lay on the other side of the line from shoulder to hand in some, and flipped from one to the next. Such a flip costs as it is chosen now, except where somebody is thrown and an arm is really that fast.",
+        "short": "An elbow no longer flips to the other side of its arm in the middle of a hold: what it would do in every picture counts when it is chosen."
+      },
+      {
+        "kind": "fixed",
+        "text": "Baked light was evened over an edge two surfaces share, and where a wall stands on that edge the light outside of it came in under it. A floor that goes on past a wall is two rooms there now.",
+        "short": "Baked light no longer comes in under a wall that stands on the edge where two pieces of floor meet."
+      },
+      {
+        "kind": "added",
+        "text": "Lights for a bake take `blockers`, boxes that stand in the light while it is traced and are in no file that comes of it: a door that is shut now and swings in the game, a shutter, a lift. Without one a level is traced as if every door stood open.",
+        "short": "`blockers` in the lights of `driftengine light`: a door or a shutter that is shut while light is baked, and is in no file that comes of it."
+      },
+      {
+        "kind": "added",
+        "text": "`\"sun\": \"bounce\"` for a single mesh in the lights: it has of a baked sun only what other surfaces give back, and keeps the live one, so that whoever stands there throws a shadow while the walls have all of it from the bake.",
+        "short": "`\"sun\": \"bounce\"` for one mesh in the lights: a floor that keeps the live sun and its moving shadows while the walls have theirs baked."
+      },
+      {
+        "kind": "added",
+        "text": "`\"layout\": \"corners\"` keeps the light of a mesh at its points, three linear numbers each, among the file's own data, and on no page: for a game that multiplies its light into the colours of a mesh. `cornerLightOf(level, mesh)` reads them.",
+        "short": "`\"layout\": \"corners\"` in `driftengine light`: baked light at the points of a mesh and on no page, read with `cornerLightOf`."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine light` says what is odd about a level before it traces anything: a lamp whose `radius` ends before it reaches a surface, a colour that only the material has while the points of the mesh are white, and surfaces of two meshes that lie in one plane and look the same way, with where and how much of them. Those flicker as they are drawn, baked or not.",
+        "short": "`driftengine light` names lamps that reach nothing, colours a bake cannot see, and surfaces that lie in one plane and flicker."
+      },
+      {
+        "kind": "fixed",
+        "text": "`driftengine light` is quicker at what one thread does alone. Writing what was traced beside the level took fourteen of forty-nine seconds for a hall of 123,000 triangles on twelve threads, and takes less than one: 48 seconds are 34, and the file is the same to the byte.",
+        "short": "`driftengine light` is quicker: a hall of 123,000 triangles takes 34 seconds and took 48, and the file is the same to the byte."
+      },
+      {
+        "kind": "fixed",
+        "text": "With the eye low over the water the mirror was smeared into stripes along the foot of the picture. A wave lifts where the mirror is read, and low down that led beyond the picture it is read from. It is led back before it gets there.",
+        "short": "The mirror in water is no longer smeared into stripes along the foot of the picture where the eye is low over it."
+      },
+      {
+        "kind": "fixed",
+        "text": "Whoever stands in water had thin pale lines down both sides of each leg, and single pale points round their fingers. What is wet mirrors the sky at a low angle, and the outline of anything round is seen at such an angle all the way down; it was done under the water as well, where a wet face has no air to shine against. It shines above the water alone now, and less at its outline, since a film of water that runs is a rough mirror.",
+        "short": "No more thin pale lines down the legs of whoever stands in water: a wet face mirrored the sky along its outline, under the water as well."
+      },
+      {
+        "kind": "fixed",
+        "text": "The planar mirror had one sample a pixel on WebGL2 whatever the frame had, so railings before a bright sky were rows of dashes in it. It has as many as the frame now, as on WebGPU. It takes memory for them, and a device that has no more draws it with one as before.",
+        "short": "Thin bars in the planar mirror are smooth on WebGL2 too: it has as many samples as the frame, where it had one."
+      },
+      {
+        "kind": "fixed",
+        "text": "A browser hands over some touches that can no longer be cancelled, as while a page is still scrolling. Input asked to cancel them all the same, and the console filled with errors. They are heard as any other and left alone.",
+        "short": "A touch that can no longer be cancelled is heard and left alone: each one wrote an error into the console."
+      }
+    ]
+  },
+  {
     "version": "4.35.3",
     "date": "2026-12-31",
     "packages": [

@@ -634,30 +634,37 @@ void main() {
      * **A wave near a low eye is lifted right out of the mirror's picture**, which is as wide as the picture and no wider: a hand
      * of swell is most of the way to an eye two hands over it, and the foot of the picture was then the air's flat colour or
      * the last row of the mirror drawn down it. What the same look meets where the water rests is in the picture always, being
-     * the same pixel in the mirror; so the further out a wave would lead, the more of that is taken. In the picture nothing
-     * is changed.
+     * the same pixel in the mirror; so a wave leads as far as it does while that is less than a quarter of the way from there to
+     * the edge, past that by less and less, and never farther than half of it, so that no two rows are one. **Begun only outside, it came
+     * too late for still water**, which leads out by a hundredth: each column of the last rows was one colour.
      */
-    vec2 astray = max(-reflectionUv, reflectionUv - 1.0);
-    float lost = smoothstep(0.0, 0.06, max(astray.x, astray.y));
     float down = uCameraPos.y - uWaterLevel;
-    if (lost > 0.0 && down > 0.0) {
+    if (down > 0.0) {
       float along = down / max(uCameraPos.y - vWorldPos.y, 0.05 * down);
       vec4 rested = mix(vReflectionEye, vReflectionClip, along);
       if (rested.w > 0.0) {
-        reflectionUv = mix(reflectionUv, clamp(rested.xy / rested.w * 0.5 + 0.5, 0.0, 1.0), lost);
+        vec2 rest = clamp(rested.xy / rested.w * 0.5 + 0.5, 0.0, 1.0);
+        vec2 free = max(0.25 * min(rest, 1.0 - rest), vec2(1e-5));
+        vec2 led = reflectionUv - rest;
+        vec2 much = abs(led);
+        vec2 bent = free * (2.0 - exp(1.0 - max(much / free, vec2(1.0))));
+        reflectionUv = rest + sign(led) * mix(much, bent, step(free, much));
       }
     }
-    reflectionUv += n.xz * mix(0.008, 0.022, fresnel);
+    /* By less and less towards the edge of the mirror, and by nothing at it: a ripple leads nobody out. */
+    vec2 room = clamp(min(reflectionUv, 1.0 - reflectionUv) / 0.044, 0.0, 1.0);
+    reflectionUv += n.xz * mix(0.008, 0.022, fresnel) * room;
     /*
-     * **The mirror is as wide as the picture, so only a ripple leads out of it**, by two hundredths at
-     * the most, and the taps below are clamped to its last texel: a little of the edge drawn twice, in
-     * water that moves. This faded to the atmosphere colour over the last fortieth of the picture
-     * instead, which is another colour than the sky the mirror holds, so every sea had a pale band down
-     * both sides of the screen. What is further out than a ripple reaches still falls back, and that
-     * is a surface seen from outside the mirrored view.
+     * **The mirror is as wide as the picture, so only a wave leads out of it**, by a few hundredths,
+     * and there it is folded back: as far in as it was out. Held to the last texel instead, each column of the
+     * lowest rows was one colour, upright streaks over water that was a clean mirror, wherever an eye was low enough for the
+     * water at its feet to be the foot of the picture. Faded to the atmosphere colour, as it was before that, every sea had a
+     * pale band down both sides of the screen, that being another colour than the sky the mirror holds. What is
+     * further out than a wave reaches still falls back, and that is a surface seen from outside the mirrored view.
      */
     vec2 outside = max(-reflectionUv, reflectionUv - 1.0);
     reflectionValid = 1.0 - smoothstep(0.03, 0.08, max(outside.x, outside.y));
+    reflectionUv = 1.0 - abs(1.0 - abs(reflectionUv));
     // A planar target is optically sharp, which is correct for a mirror but
     // wrong for a moving water surface. Broaden it over a Poisson footprint
     // that grows gently with viewing distance; normal displacement above

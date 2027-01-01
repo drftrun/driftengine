@@ -1382,7 +1382,9 @@ export const FLOORS = {
   /* Raised from 24,301 by 1.8 KB on 2026-12-22: every joint kept to its limits as a movement is made, with its hands and feet where they were. */
   'animator-only': 26605,
   /* The whole of the baker, in Node or in a page: laid out, traced on threads, cleaned and graded. Measured on the commit that gave it a README. */
-  'light-only': 35_656,
+  /* Raised from 35,656 by 4.6 KB on 2027-01-01, for 4.35.4: what stands in the light while it is baked, a mesh with the sun's bounce alone, light at a mesh's points, walls on an edge two
+     surfaces share, what flickers named beforehand, and groups of lamps switched by themselves. No game has any of it. */
+  'light-only': 40_226,
   /*
    * **The whole argument of Wave 5B Task 7, as a number.** The inspector, the console, the
    * profiler and the network panel, plus the command stack that makes their edits undoable — the

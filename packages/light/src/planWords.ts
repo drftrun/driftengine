@@ -4,8 +4,9 @@
  * A plan is a file written by hand or by an agent, and a word that nobody reads is worse than none: `"sky": { "color": … }` is a sky that is black, a level that is dark, and minutes until anybody sees it. So every word is held against
  * what there is. The lists are the types' own, which the compiler sees to: a field that is added there and not here does not build.
  */
-import type { BakeLamp, BakeMesh, BakeOpening, BakePanel, BakeSky, BakeSun } from './scene.ts';
-import type { LightPlan } from './levelFile.ts';
+import type { BakeLamp, BakeOpening, BakePanel, BakeSky, BakeSun } from './scene.ts';
+import type { BakeBlocker } from './blockers.ts';
+import type { LightPlan, MeshSaid } from './levelFile.ts';
 
 /** What may be said of a word: anything, or one of these. */
 type Words<T> = Readonly<Record<keyof T & string, true | readonly string[]>>;
@@ -64,17 +65,20 @@ const PANEL = {
   bake: BAKED,
 } satisfies Words<BakePanel>;
 const OPENING = { middle: true, across: true, along: true } satisfies Words<BakeOpening>;
+const BLOCKER = { at: true, size: true, turn: true, color: true } satisfies Words<BakeBlocker>;
 const MESH = {
   role: ['lit', 'around', 'only'],
   density: true,
-  layout: ['charts', 'metres', 'shared'],
-} satisfies Words<Pick<BakeMesh, 'role' | 'density' | 'layout'>>;
+  layout: ['charts', 'metres', 'shared', 'corners'],
+  sun: ['whole', 'bounce'],
+} satisfies Words<MeshSaid>;
 const PLAN = {
   sun: true,
   sky: true,
   lamps: true,
   panels: true,
   openings: true,
+  blockers: true,
   falloff: ['smooth', 'inverseSquare'],
   fileLamps: true,
   meshes: true,
@@ -93,6 +97,7 @@ export function checkPlan(
   for (const lamp of plan.lamps ?? []) words('lamps', lamp, LAMP);
   for (const panel of plan.panels ?? []) words('panels', panel, PANEL);
   for (const opening of plan.openings ?? []) words('openings', opening, OPENING);
+  for (const blocker of plan.blockers ?? []) words('blockers', blocker, BLOCKER);
   for (const mesh of Object.values(plan.meshes ?? {})) words('meshes', mesh, MESH);
 }
 

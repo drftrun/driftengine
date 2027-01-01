@@ -189,3 +189,43 @@ test('input constructs where there is no pointer media query, and is not coarse'
     vi.unstubAllGlobals();
   }
 });
+
+/**
+ * A browser hands over some touches that can no longer be cancelled; its own message names a page that is being scrolled, and
+ * it was reported from one that was not. Cancelling such a one does nothing and is written to the console as an error, which
+ * costs a player nothing and fails every check that reads the console.
+ */
+test('A TOUCH THAT CAN NO LONGER BE CANCELLED IS TAKEN AND NOT CANCELLED', () => {
+  const listeners = { addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal('window', listeners);
+  vi.stubGlobal('document', listeners);
+  const heard = new Map<string, (event: unknown) => void>();
+  const target = {
+    addEventListener: (type: string, hear: (event: unknown) => void) => heard.set(type, hear),
+    removeEventListener() {},
+  } as unknown as HTMLElement;
+  try {
+    const input = new InputSource(target, [], { autoPoll: false });
+    const seen: string[] = [];
+    input.subscribe({
+      onTouchStart: () => seen.push('start'),
+      onTouchMove: () => seen.push('move'),
+      onTouchEnd: () => seen.push('end'),
+    });
+    const finger = [{ identifier: 7, clientX: 10, clientY: 20 }];
+    for (const [cancelable, times] of [
+      [true, 1],
+      [false, 0],
+    ] as const) {
+      seen.length = 0;
+      for (const type of ['touchstart', 'touchmove', 'touchend']) {
+        const preventDefault = vi.fn();
+        heard.get(type)?.({ cancelable, preventDefault, changedTouches: finger });
+        expect(preventDefault, `${type}, cancelable: ${cancelable}`).toHaveBeenCalledTimes(times);
+      }
+      expect(seen, 'and the finger is heard either way').toEqual(['start', 'move', 'end']);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

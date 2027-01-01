@@ -84,6 +84,21 @@ const SETS: Readonly<Record<string, () => Set>> = {
     },
     cam: [3.4, 2.1, 5.2, -0.4, -0.2, -2],
   }),
+  /* Two legs in still water to the hips, one partly before the other: what lies behind a pixel at the nearer one's outline is of two things. */
+  legs: () => ({
+    world: { hour: 10.5, clouds: 0.3, wind: 0.15, fog: 0, bloom: 0.2 },
+    entities: {
+      floor: solid('Floor', [0, -1.1, 0], [30, 0.4, 30], '#8a8f86', { pattern: 'concrete' }),
+      near: solid('Leg', [0, 0, 0.1], [0.17, 2.4, 0.17], '#3a3f58', { kind: 'cylinder' }),
+      far: solid('Leg', [0.14, 0, -0.16], [0.17, 2.4, 0.17], '#3a3f58', { kind: 'cylinder' }),
+      water: {
+        name: 'Water',
+        position: [0, 0, 0],
+        components: { water: { size: 26, waves: 0.12, clarity: 0.6 } },
+      },
+    },
+    cam: [0, 1.5, 2.4, 0.06, 0, 0],
+  }),
   /* A slope that stops a hand under still water, and nothing in the air for the water to meet. */
   sunk: () => ({
     world: { hour: 10.5, clouds: 0, wind: 0.15, fog: 0, bloom: 0 },

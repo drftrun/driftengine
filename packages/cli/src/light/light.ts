@@ -30,13 +30,18 @@ import {
   checkPlan,
   grade,
   gradeSamples,
+  heldBy,
+  takeCorners,
+  withCorners,
   levelOf,
   litLevel,
   packBefore,
   packParts,
   placesOver,
   unpackBefore,
+  switchedLight,
   unpackParts,
+  without,
 } from '@driftengine/light';
 import { packing } from '@driftengine/assets';
 import { bakeFile } from '../bake/bake.ts';
@@ -129,7 +134,7 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
       fix: `Name a file in it: --parts ${path.join(told.parts, 'level.parts')}`,
     });
   const wished =
-    told.grade === undefined ? {} : (json(path.resolve(root, told.grade), told.grade) as Grade);
+    told.grade === undefined ? {} : (json(path.resolve(root, told.grade), told.grade) as Graded);
   /* One for each level, whatever is in it: what the next bake of it may begin from. */
   const beforeAt = path.join(
     folder,
@@ -153,21 +158,31 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   } else say('  nothing it is made of has changed, so nothing is traced again');
   const parts = unpackParts(whole(partsAt));
   const level = readDrft(whole(levelAt));
-  const graded = ofThese(wished, parts.names);
-  let pages;
+  const { switched, ...graded } = ofThese(wished, parts.names);
+  const isOut = without(graded, switched);
+  let all;
   try {
-    pages = grade(parts, graded);
+    all = grade(parts, isOut);
   } catch (error) {
     throw new Refusal(
       error instanceof Error ? error.message : String(error),
       told.grade === undefined ? {} : { where: told.grade },
     );
   }
-  const samples = gradeSamples(parts, graded, pages[0]?.holds ?? []);
+  const { pages, corners } = takeCorners(parts, all, level.meshes);
+  const samples = gradeSamples(parts, isOut, heldBy(all));
+  const over = switched.length === 0 ? null : switchedLight(level, parts, switched, graded, pages);
+  for (const note of over?.notes ?? []) say(`  ${note}`);
+  if (over !== null && corners.length > 0)
+    say(
+      `  ${corners.length} ${corners.length === 1 ? 'mesh has its' : 'meshes have their'} light at the corners, which has one strength: ${switched.join(', ')} ${switched.length === 1 ? 'is' : 'are'} left out there`,
+    );
   const bytes = new Uint8Array(
     writeDrft({
       ...sourceOf(level, {
         lightPages: pages,
+        ...over?.changed,
+        data: withCorners(level.data, corners),
         ...(samples === null ? {} : { lightSamples: samples }),
       }),
       /* Rounded here and once: what was traced is kept to the bit, and so is a page in every file made of this one. */
@@ -209,18 +224,38 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   return lit;
 }
 
+/** A grade as its file has it: with the groups of lamps that are to be switched by themselves while the game runs. */
+type Graded = Grade & { readonly switched?: readonly string[] };
+
 /** A grade with nothing in it of parts this light has not: one file may grade many rooms, and not every room has candles. */
-function ofThese(wished: Grade, names: readonly string[]): Grade {
+function ofThese(
+  wished: Graded,
+  names: readonly string[],
+): Grade & { readonly switched: readonly string[] } {
+  const { switched = [] } = wished;
+  if (!Array.isArray(switched) || switched.some((name) => typeof name !== 'string'))
+    throw new Refusal('"switched" in the grade is a list of names', {
+      fix: '"switched": ["shop", "office"], the groups of lamps in the lights that go on and off by themselves',
+    });
   const known = <T>(of: Readonly<Record<string, T>> | undefined): Readonly<Record<string, T>> =>
     Object.fromEntries(Object.entries(of ?? {}).filter(([name]) => names.includes(name)));
   const not = [
-    ...new Set([...Object.keys(wished.strength ?? {}), ...Object.keys(wished.tint ?? {})]),
+    ...new Set([
+      ...Object.keys(wished.strength ?? {}),
+      ...Object.keys(wished.tint ?? {}),
+      ...switched,
+    ]),
   ].filter((name) => !names.includes(name));
   if (not.length > 0)
     warn(
       `the grade has ${not.map((name) => `"${name}"`).join(', ')}, and this light has ${names.join(', ')}`,
     );
-  return { ...wished, strength: known(wished.strength), tint: known(wished.tint) };
+  return {
+    ...wished,
+    strength: known(wished.strength),
+    tint: known(wished.tint),
+    switched: switched.filter((name) => names.includes(name)),
+  };
 }
 
 const NUMBERS = 'driftengine light';

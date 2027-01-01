@@ -6,7 +6,7 @@
 import { createLightSampler } from '@driftengine/core';
 import type { LightSampler, MeshData, PointLightSource, RendererApi } from '@driftengine/core';
 import { DrftLoader } from '@driftengine/assets';
-import { readDrft } from '@driftengine/drft';
+import { cornerLightOf, readDrft } from '@driftengine/drft';
 
 // #region level
 /** The pages are in the file, and the loader puts each on the walls it was made for: nothing else is to be done. */
@@ -33,6 +33,14 @@ export const lamp: PointLightSource = {
   sourceRadius: 0.05,
   inLightmap: true,
 };
+// #endregion
+
+// #region switched
+/** The lamps of one room, by the name of their group: from 0 for out to 1 as they were baked. */
+export function light(level: DrftLoader, room: string, strength: number): void {
+  const lamps = level.lightSwitches[room];
+  if (lamps !== undefined) lamps.strength = strength;
+}
 // #endregion
 
 // #region lamps
@@ -82,5 +90,13 @@ export function wall(long: number, high: number): MeshData {
     indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
     lightmapUvs: new Float32Array([0, 0, long, 0, long, high, 0, high]),
   };
+}
+// #endregion
+
+// #region corners
+/** What falls on each point of a mesh: three numbers, linear, in the order of its points. Null where its light is on a page. */
+export async function lightOf(mesh: number): Promise<Float32Array | null> {
+  const level = readDrft(await (await fetch('/level.drft')).arrayBuffer());
+  return cornerLightOf(level, mesh);
 }
 // #endregion

@@ -1023,7 +1023,9 @@ export class InputSource {
 
   private onTouches(e: TouchEvent, phase: 'start' | 'move' | 'end'): void {
     if (!this.enabled.touch) return;
-    e.preventDefault();
+    /* A browser hands over some touches that can no longer be cancelled, and asking for it all the same is an error in the
+       console. The finger is heard as any other. */
+    if (e.cancelable) e.preventDefault();
     if (phase === 'start') this.active.use('touch');
     const now = performance.now();
     for (let i = 0; i < e.changedTouches.length; i++) {

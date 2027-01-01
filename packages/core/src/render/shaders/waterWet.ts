@@ -179,10 +179,11 @@ void main() {
   float foam = laced(lace, cover) * 0.9;
 
   float clear = 1.0 - mediumFog(dist, at.y);
-  /* A wet face is a mirror at a low angle, roughened by the film running on it. */
+  /* A wet face is a mirror at a low angle, roughened by the film running on it and so never a whole one; and none under the water, where there is no air
+     for it to shine against. A leg is seen at such an angle all down its outline, which was a line of sky a pixel wide on it, far under the surface too. */
   vec3 shone = normalize(face + vec3(slope.x, 0.0, slope.y) * 0.5 * (1.0 - lean));
   float facing = clamp(dot(shone, view), 0.0, 1.0);
-  float sheen = max(film, 0.5 * wet) * uEdge.z * (uLiquid.x + (1.0 - uLiquid.x) * pow(1.0 - facing, 5.0));
+  float sheen = max(film, 0.5 * wet) * uEdge.z * (uLiquid.x + (0.5 - 0.5 * uLiquid.x) * pow(1.0 - facing, 5.0)) * smoothstep(-0.02, 0.0, over);
   /* What falls on the foam, which lies every way on a face and so is lit from above it as much as from before it. */
   vec3 heaped = normalize(face + vec3(0.0, 0.7, 0.0));
   vec3 incident = uAmbient + uDirectionalColor * sunShade(at) * max(dot(heaped, uDirectionalDir), 0.0);

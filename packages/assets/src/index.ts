@@ -31,7 +31,7 @@ export { PartDraws } from './partDraws.ts';
  */
 export { dtexTileBytes, tileGridFromDtex } from './dtexTiles.ts';
 export type { DrftFit, DrftLoaderOptions } from './drftLoader.ts';
-export type { SecondLight } from './lightPages.ts';
+export type { LightSwitches, SecondLight } from './lightPages.ts';
 /*
  * The loader's own draw-call grouping, exported because a consumer counting draws needs it and was
  * keeping a copy that could not be kept in step. See `drawKey.ts`.

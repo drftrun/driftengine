@@ -29,6 +29,8 @@ import {
 import type { BoxOperation, Solid } from '@driftengine/core';
 import type { MeshData } from '@driftengine/drft';
 import { Refusal } from '../task.ts';
+import { sheetOf } from './garment/cut.ts';
+import { bonesOf } from './garment/sew.ts';
 import { moving, times, turning } from './matrix.ts';
 import { rough } from './noise.ts';
 import { PLAIN, namesOf, withParts } from './parts.ts';
@@ -801,6 +803,9 @@ export function joined(meshes: readonly MeshData[]): MeshData {
     colors: all('colors', 3, 1)!,
     emissive: all('emissive', 1, 0)!,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)),
+    ...(meshes.every(({ joints }) => joints !== undefined)
+      ? bonesOf(meshes.flatMap((mesh) => sheetOf(mesh, false).held))
+      : {}),
     indices,
   };
 }

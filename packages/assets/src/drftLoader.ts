@@ -83,7 +83,7 @@ import type {
 import type { DrftLoadProgress, DrftPart } from './loadProgress.ts';
 import { DrftAgain } from './drftAgain.ts';
 import { LightPages } from './lightPages.ts';
-import type { SecondLight } from './lightPages.ts';
+import type { LightSwitches, SecondLight } from './lightPages.ts';
 import type { PartLight } from './lightPages.ts';
 import { RegionStore, fitCopies } from './regionStore.ts';
 import type { LoadedRegion } from './regionStore.ts';
@@ -297,6 +297,11 @@ export interface DrftLoaderOptions {
    * what `readDrft` answers for that file, baked or graded with nothing in them but what is to be turned down.
    */
   readonly secondLight?: SecondLight;
+  /**
+   * How strong each group of lamps is that the file has switched by themselves (`driftengine light`, `"switched"` in its grade), by its name. What is not named begins at 1 and is added here,
+   * and `lightSwitches` of the loader is the same object.
+   */
+  readonly lightSwitches?: LightSwitches;
   /**
    * Say in the console where a mesh was moved after its light was baked. It looks at every triangle, so it is for while a game
    * is made: `checkLight: import.meta.env.DEV`.
@@ -831,6 +836,11 @@ export class DrftLoader {
   /** The game's own numbers and words in the file: see `dataNamed`. */
   get data(): readonly DrftData[] {
     return this.loadedData;
+  }
+
+  /** How strong each group of lamps of this level is that is switched by itself, by its name: set `strength` from 0 to 1, and every wall follows with the next frame. Empty until its light has come. */
+  get lightSwitches(): LightSwitches {
+    return this.light.switches;
   }
 
   /** What the pages of baked light take on the device. */

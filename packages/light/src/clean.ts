@@ -40,8 +40,13 @@ interface Seams {
   readonly weights: Float32Array;
 }
 
-/** What only depends on where things are: the same for every part. */
-export function cellsOf(texels: Texels, marks: Uint8Array, gutter = 3): Cells {
+/** What only depends on where things are: the same for every part. `isBetween` is whether anything stands between two texels that meet at an edge. */
+export function cellsOf(
+  texels: Texels,
+  marks: Uint8Array,
+  gutter = 3,
+  isBetween: (i: number, j: number) => boolean = () => false,
+): Cells {
   const count = texels.at.length;
   const offsets: number[] = [];
   let whole = 0;
@@ -174,8 +179,6 @@ export function cellsOf(texels: Texels, marks: Uint8Array, gutter = 3): Cells {
       }
     }
     if (!isWhole) continue;
-    cells.push(...mine);
-    weights.push(...share);
     const most = (side: number): number => {
       let best = side * 4;
       for (let k = side * 4; k < side * 4 + 4; k++)
@@ -183,6 +186,10 @@ export function cellsOf(texels: Texels, marks: Uint8Array, gutter = 3): Cells {
       return mine[best]!;
     };
     const [a, b] = [most(0), most(1)];
+    /* A floor that goes on under a wall is two floors to the light: evened over it, the room had a strip as bright as the yard. */
+    if (a !== b && a < count && b < count && isBetween(a, b)) continue;
+    cells.push(...mine);
+    weights.push(...share);
     if (a === b || a >= count || b >= count || isBuried[a] || isBuried[b]) continue;
     for (const [i, j] of [
       [a, b],

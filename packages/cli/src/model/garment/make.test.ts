@@ -240,9 +240,15 @@ test('the examples of what is done to people are done', async () => {
     { do: 'box', size: [0.05, 0.12, 0.05], at: [0.12, 0.7, 0], name: 'holster' },
     hands,
   );
+  const shod = await done(
+    holster,
+    { do: 'box', size: [0.1, 0.08, 0.26], at: [0.1, 0, 0.04], name: 'shoe' },
+    hands,
+  );
   for (const { name, example } of PEOPLE_STEPS.filter(({ name }) => name !== 'head')) {
     /* What falls has to be worn. */
-    const from = name === 'drape' ? await done(holster, shirt, hands) : holster;
+    const from =
+      name === 'drape' ? await done(holster, shirt, hands) : name === 'hold' ? shod : holster;
     const { meshes } = await done(from, { do: name, ...example }, hands);
     expect(meshes.length, name).toBeGreaterThan(2);
   }

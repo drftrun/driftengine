@@ -56,11 +56,10 @@ const Q = new Float64Array(4);
 const UPPER = new Float64Array(4);
 const FARS = new Float64Array(256);
 
-/** An arm swung about its shoulder, all of it as it is bent. */
+/** An arm swung about its shoulder, all of it as it is bent, from how `standIn` was last told that body stands. */
 function swing({ skeleton: { joints }, pose }: Armed, shoulder: number, by: V): void {
   const far = Math.hypot(...by);
   if (far < 1e-6) return;
-  standIn(joints, pose);
   aboutInto(Q, 0, by[0] / far, by[1] / far, by[2] / far, far);
   joinInto(UPPER, 0, Q, 0, turns, shoulder * 4);
   const up = joints[shoulder]?.parent ?? -1;
@@ -99,9 +98,14 @@ class Arm {
     this.rest = Uint8Array.from(solid.joints, (j) => (under(j, root) || j === from ? 0 : 1));
   }
 
-  /** How deep it is in the other one, in metres, both as they are posed. */
-  deep(): number {
+  /** Have both be where they are posed: once for a picture, since an arm that is swung moves nothing that is asked. */
+  stands(): void {
     follows(this.theirs, this.other.skeleton);
+    follows(this.own, this.mine.skeleton);
+  }
+
+  /** How deep it is in the other one, in metres. */
+  deep(): number {
     const all = ALL.subarray(0, this.theirs.into.length);
     return Math.max(
       this.most(this.lower, this.other, this.theirs, all),
@@ -110,7 +114,6 @@ class Arm {
   }
 
   inOwn(): number {
-    follows(this.own, this.mine.skeleton);
     return this.most(this.lower, this.mine, this.own, this.rest);
   }
 
@@ -147,6 +150,7 @@ export function armsRound(
       const deep = Array.from({ length: count }, (_, f) => {
         if (!isFree(by, hand, f)) return 0;
         poseBoth(f);
+        arm.stands();
         return arm.deep();
       });
       for (const [from, to] of timesOf(deep, FLESH, ease)) {
@@ -158,12 +162,15 @@ export function armsRound(
             (m === moments.length - 1 && b < count - 1) ||
             !isFree(by, hand, f);
           poseBoth(f);
+          arm.stands();
+          standIn(skeleton.joints, pose);
           const [was, own] = [past(), arm.inOwn()];
+          const stood = pose.rotation.slice(arm.shoulder * 4, arm.shoulder * 4 + 4);
           return Float64Array.from(WAYS, (way, i) => {
             if (i > 0 && isStill) return Infinity;
-            poseBoth(f);
+            pose.rotation.set(stood, arm.shoulder * 4);
             swing(side, arm.shoulder, way);
-            skeleton.applyPose(pose);
+            skeleton.applyPose(pose, arm.shoulder);
             return (
               Math.max(0, arm.deep() - OUT) +
               COSTS.own * Math.max(0, arm.inOwn() - Math.max(own, OUT)) +
@@ -179,9 +186,11 @@ export function armsRound(
         let [was, is, wasMost, isMost] = [0, 0, 0, 0];
         for (let f = a; f <= b; f += 1) {
           poseBoth(f);
+          arm.stands();
+          standIn(skeleton.joints, pose);
           const before = arm.deep();
           swing(side, arm.shoulder, goes[f - a] as V);
-          skeleton.applyPose(pose);
+          skeleton.applyPose(pose, arm.shoulder);
           const after = arm.deep();
           [was, is] = [was + Math.max(0, before - OUT), is + Math.max(0, after - OUT)];
           [wasMost, isMost] = [Math.max(wasMost, before), Math.max(isMost, after)];

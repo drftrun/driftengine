@@ -32,6 +32,7 @@ export type { DrftLightBind, LightRegion } from './drftLightBinds.ts';
 export { LIGHT_SAMPLE } from './drftLightSamples.ts';
 export type { DrftLightSamples } from './drftLightSamples.ts';
 export { dataNamed } from './drftData.ts';
+export { cornerLightName, cornerLightOf, isCornerLight } from './drftCornerLight.ts';
 export { floatOf, halfOf } from './half.ts';
 export type { DataNumbers, DrftData } from './drftData.ts';
 export type { DrftShadowMesh } from './drftWrite.ts';

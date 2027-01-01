@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 32;
+export const DRFT_VERSION_MINOR = 33;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -714,6 +714,11 @@ export interface DrftMaterial {
    * an import without editing the import.
    */
   readonly name: string;
+  /**
+   * What the source called this surface's colour. **Nothing draws it**: a mesh's `colors` hold it already, multiplied in by
+   * every reader, and a file written by hand has to do the same or its surface is white. It is here for whoever exports or
+   * repaints, who has to tell the surface's colour from the shades on it.
+   */
   readonly color: readonly [number, number, number];
   readonly specular: number;
   readonly roughness: number;

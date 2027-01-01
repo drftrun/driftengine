@@ -756,10 +756,10 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     if (ledger.names(o)) throw new DrftError(`mesh ${o} is a kit piece and a region's`);
   }
 
-  for (const { mesh, page } of lightBinds)
-    if (mesh >= meshes.length || page >= lightPages.length)
+  for (const { mesh, page, second } of lightBinds)
+    if (mesh >= meshes.length || Math.max(page, second?.page ?? 0) >= lightPages.length)
       throw new DrftError(
-        `LMBD binds page ${page} to mesh ${mesh}, and the file has ${lightPages.length} pages and ${meshes.length} meshes`,
+        `LMBD binds page ${Math.max(page, second?.page ?? 0)} to mesh ${mesh}, and the file has ${lightPages.length} pages and ${meshes.length} meshes`,
       );
 
   /* By the ordinal the file gave them rather than by where they sat, coarsest first. */

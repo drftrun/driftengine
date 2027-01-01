@@ -3,6 +3,8 @@ import { deriveTangentsFor, simplifyMesh, takeVertices, weldMesh } from '@drifte
 import { smoothSolidNormals, solidIntersect, solidSubtract, solidUnion } from '@driftengine/core';
 import type { Solid } from '@driftengine/core';
 import type { MeshData } from '@driftengine/drft';
+import { finerMesh } from './finer.ts';
+import { meltedMesh } from './melt.ts';
 import { Refusal } from '../task.ts';
 import { SAME, moving, scaling, times, turning } from './matrix.ts';
 import { arranged, meant, namesOf, withMeshes, withParts } from './parts.ts';
@@ -371,12 +373,12 @@ const join = defineStep({
     const groups: number[][] = [];
     for (const part of meant(model, what)) {
       const mesh = meshOf(model, part);
-      if (mesh.joints !== undefined || mesh.morphTargets !== undefined || copies.has(part))
-        continue;
+      if (mesh.morphTargets !== undefined || copies.has(part)) continue;
       const group = groups.find(
         ([first]) =>
           sameSurface(surfaces[first!]!, surfaces[part]!) &&
-          (meshOf(model, first!).uvs === undefined) === (mesh.uvs === undefined),
+          (meshOf(model, first!).uvs === undefined) === (mesh.uvs === undefined) &&
+          (meshOf(model, first!).joints === undefined) === (mesh.joints === undefined),
       );
       if (group === undefined) groups.push([part]);
       else group.push(part);
@@ -621,6 +623,89 @@ const simplify = defineStep({
     return next;
   },
 });
+const finer = defineStep({
+  name: 'finer',
+  group: 'shape',
+  title: 'More triangles, and rounder',
+  about:
+    'Every triangle four, and a rough shape round where it was rough. Its picture and what moves it stay where they were',
+  fields: {
+    what: WHAT,
+    times: {
+      kind: 'number',
+      least: 1,
+      most: 4,
+      otherwise: 1,
+      about: 'How often: each time is four times as many triangles',
+    },
+    sharp: {
+      kind: 'number',
+      least: 0,
+      most: 180,
+      unit: '°',
+      otherwise: 50,
+      about:
+        'Edges and corners that turn by more than this stay as they are: 180 rounds everything',
+    },
+  },
+  example: { what: 'torso', times: 2 },
+  run(model, { what, times, sharp }, { note }) {
+    const before = triangles(model);
+    const next = each(model, what, (mesh) => finerMesh(mesh, { times: Math.round(times), sharp }));
+    note?.(
+      `${before.toLocaleString('en')} triangles before and ${triangles(next).toLocaleString('en')} now`,
+    );
+    return next;
+  },
+});
+const melt = defineStep({
+  name: 'melt',
+  group: 'shape',
+  title: 'Melt together',
+  about:
+    'Closed shapes that touch or go into each other as one soft skin, with no crease where they met: a shoe out of a ball, a box and a post. It has no picture, and many triangles that "simplify" takes out',
+  fields: {
+    what: {
+      kind: 'parts',
+      needed: true,
+      about: 'The shapes: the first keeps its name and its colour, the others are gone',
+    },
+    grid: {
+      kind: 'number',
+      least: 1e-4,
+      unit: 'm',
+      about:
+        'How fine it is told what is inside: a hundredth of its size where left out. What is thinner is lost',
+    },
+    soft: {
+      kind: 'number',
+      least: 0,
+      unit: 'm',
+      about: 'How round creases and edges come out: twice the grid where left out',
+    },
+  },
+  example: { what: 'shoe*', grid: 0.004, soft: 0.008 },
+  run(model, { what, grid, soft }, { note }) {
+    const parts = meant(model, what);
+    const meshes = parts.map((part) => meshOf(model, part));
+    meshes.forEach((mesh, i) => {
+      if (mesh.joints !== undefined)
+        throw new Refusal(
+          `"${namesOf(model)[parts[i]!]}" is bent by bones, which are lost as it melts`,
+          { fix: 'Melt it first and have it held after, with "hold"' },
+        );
+    });
+    const box = boxOf(model, parts);
+    const large = box === null ? 1 : Math.max(...box.high.map((x, c) => x - box.low[c]!));
+    const fine = grid ?? large / 100;
+    const made = meltedMesh(meshes, { grid: fine, soft: soft ?? fine * 2 });
+    note?.(`${(made.indices.length / 3).toLocaleString('en')} triangles`);
+    const [first, ...others] = parts as [number, ...number[]];
+    const colour = meshes[0]!.colors.slice(0, 3);
+    const colors = Float32Array.from(made.colors, (_, i) => colour[i % 3]!);
+    return leaving(withMeshes(model, new Map([[first, { ...made, colors }]])), others);
+  },
+});
 const flip = defineStep({
   name: 'flip',
   group: 'shape',
@@ -809,6 +894,8 @@ export const CHANGE_STEPS: readonly Step[] = [
   weld,
   smooth,
   simplify,
+  finer,
+  melt,
   flip,
   wrap,
   slide,

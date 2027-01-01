@@ -18,7 +18,7 @@ npx driftengine light level.drft --lights lights.json -o public/level.drft
 ```
 
 No other program is needed, and no graphics card. The tracing runs on all of your processor's threads
-but one. The package that does it, `@driftengine/light`, is 34.8 KB gzipped and never part of a game.
+but one. The package that does it, `@driftengine/light`, is 39.3 KB gzipped and never part of a game.
 
 ## What shines
 
@@ -48,14 +48,24 @@ the same lamp in the game:
   where the radius is only how far their light is followed.
 - **`openings`** are doors and windows that light comes in by. Rays are sent at them, so a room
   with one small window has less grain for as many of them.
+- **`blockers`** are boxes that stand in the light while it is traced and are in no file that comes of it: a door that is shut
+  now and swings in the game, a shutter, a lift. `{ "at": [2, 1, 0], "size": [1, 2, 0.05], "turn": 90 }` has its middle,
+  how wide, high and deep it is, and how far it is turned to the left. **Whatever moves is no part of the level that is
+  baked**, so without one its light is traced as if every door stood open, and a pillow glows in a dark room. It gives
+  back nothing of the light unless you say a `color`.
 - **`meshes`** goes by the name of an object or of its material. `density` is how much finer than the
   rest it is, and a `role` of `around` shades and gives light back without getting any.
+
+Before it traces anything it says what is odd about the level: a lamp whose `radius` ends before it reaches anything, a
+colour that only a material has and no point of the mesh, and **surfaces of two meshes that lie in one plane and look the
+same way**, with how much of them and where. Those flicker as they are drawn, baked or not. A mesh that lies on itself is
+named as well: it is drawn twice.
 
 Thin sand or snow over a floor is left where it lies. Where it runs out and the floor looks through,
 what lies buried takes its light from beside it; lifted for the bake, it would shade the floor instead.
 
 `--around street.drft` has a level beside this one take part in the same way, and `--only door.drft`
-is there for the bake alone: a door that is shut while it is traced.
+is there for the bake alone: a door with a shape of its own, that is shut while it is traced. A plain one is a line in `blockers`.
 
 ## A bake to look at, and one for good
 
@@ -98,12 +108,33 @@ laid stone that took 1.75 million texels where pieces worked out from the triang
 line where a bevel had its place apart from its stone. In the lights, or in the model as an object's own property, a mesh is told
 otherwise:
 
-| In the lights, under `meshes` | As a property of the object | What it does                                                   |
-| ----------------------------- | --------------------------- | -------------------------------------------------------------- |
-| `"layout": "charts"`          | `lightLayout`               | works the pieces out, though it has `lightmapUvs`              |
-| `"layout": "shared"`          | `lightLayout`               | lets its pieces lie on each other, as all leaves of a tree may |
-| `"density": 2`                | `lightDensity`              | twice as fine as the rest                                      |
-| `"role": "around"`            | `lightRole`                 | shades and gives light back, and gets none                     |
+| In the lights, under `meshes` | As a property of the object | What it does                                                    |
+| ----------------------------- | --------------------------- | --------------------------------------------------------------- |
+| `"layout": "charts"`          | `lightLayout`               | works the pieces out, though it has `lightmapUvs`               |
+| `"layout": "shared"`          | `lightLayout`               | lets its pieces lie on each other, as all leaves of a tree may  |
+| `"layout": "corners"`         | `lightLayout`               | keeps its light at its points and on no page                    |
+| `"density": 2`                | `lightDensity`              | twice as fine as the rest                                       |
+| `"role": "around"`            | `lightRole`                 | shades and gives light back, and gets none                      |
+| `"sun": "bounce"`             | `lightSun`                  | has of a sun that is baked `whole` only what surfaces give back |
+
+`"sun": "bounce"` is for a floor somebody walks on in a yard whose light is baked with the sun in it: the walls have all of it, and
+the floor keeps the live sun, so that whoever stands there throws a shadow. Such meshes have pages of their own, since what a
+page holds is left out by whoever draws, for all that is on it.
+
+**`"layout": "corners"`** is for a game that keeps its light at the points of its meshes. The mesh stays as it came, gets no
+`lightmapUvs`, and what falls on each of its points is among the file's own data:
+
+```ts sample=snippets/baked-light.ts#corners
+/** What falls on each point of a mesh: three numbers, linear, in the order of its points. Null where its light is on a page. */
+export async function lightOf(mesh: number): Promise<Float32Array | null> {
+  const level = readDrft(await (await fetch('/level.drft')).arrayBuffer());
+  return cornerLightOf(level, mesh);
+}
+```
+
+The engine draws nothing of it: multiply it into the colours of a mesh that is drawn as it is, or hand it to a surface of your own. A shadow
+that is smaller than a face is not in it. A corner that lies inside of something else is black, and light is drawn out straight between
+corners, so such a one has what is beside it on its face.
 
 Two pieces that lie on each other without `shared` stop the bake, with the name of the mesh and on how many texels they do. Four
 texels at a corner are only said.
@@ -176,6 +207,33 @@ lit by the frame as before. `halfLight` holds the pages at half their size, whic
 memory, for a phone.
 
 ## Lamps that go out
+
+Lamps of several rooms are switched by themselves in one file. Give the lamps of each room a `group` in the lights, and name those groups
+in the grade:
+
+```json
+{ "switched": ["shop", "office"] }
+```
+
+```sh
+npx driftengine light level.drft --lights lights.json --grade switched.json -o public/level.drft
+```
+
+```ts sample=snippets/baked-light.ts#switched
+/** The lamps of one room, by the name of their group: from 0 for out to 1 as they were baked. */
+export function light(level: DrftLoader, room: string, strength: number): void {
+  const lamps = level.lightSwitches[room];
+  if (lamps !== undefined) lamps.strength = strength;
+}
+```
+
+Every wall has the lamps of one group over its own light: the one that lights it most. A floor that goes from one room to the next is cut
+where the ground of one ends, and nothing is traced again for it. What of one group falls on the ground of another is left out, and the
+command says how much that is. So it is for lamps in rooms of their own, with a wall or a doorway between them:
+where both reach one open floor, the line on which it is cut is seen. Two groups in one room are one. A light that is
+named here is in no place in the air, and not at the corners of a mesh that has its light there.
+
+To fade all the lamps of a place by one number, or to have the two lights of one wall, lay a second file over the first.
 
 Light only adds up, so what is to flicker, fade or go out is graded into a file of its own and laid over the rest. The first of these is
 `dark.json` and the second `lamps.json`; `lamps` is every lamp that has no `group`, and a group goes by its name:

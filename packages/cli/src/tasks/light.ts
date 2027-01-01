@@ -18,6 +18,11 @@ export const light = defineTask({
     '    "sky": { "above": [0.4, 0.5, 0.7], "below": [0.2, 0.2, 0.2] },',
     '    "lamps": [{ "x": 2, "y": 2.4, "z": 1, "r": 3, "g": 2, "b": 1, "radius": 8, "sourceRadius": 0.05, "group": "candles" }],',
     '    "meshes": { "floor*": { "density": 2 }, "curtain": { "role": "around" } } }',
+    '  "layout": "corners" keeps a mesh\'s light at its points and on no page: cornerLightOf of @driftengine/drft reads it.',
+    '  A mesh\'s "density" is times --density: 2 is twice as fine as the rest, and not two texels a metre.',
+    "  What a wall gives back is the colour of its points times its picture, as it is drawn. A material's colour alone is not seen.",
+    'What is shut now and moves in the game, a door or a shutter, stops light as a box and is in no file that comes of it:',
+    '  { "blockers": [{ "at": [2, 1, 0], "size": [1, 2, 0.05], "turn": 90 }] }. One with a shape of its own is a model for --only.',
     '  Lamps out of another program with a very large radius want "falloff": "inverseSquare" beside those, or none of them fades.',
     '  Places in the air of your own, in a shaft or on a stair: "samples": { "at": [[2, 1.6, 4], [2, 4.6, 4]] }.',
     'A wall built from code is laid out best by whoever built it: lightmapUvs of its own, its pieces flat and in metres, are taken',
@@ -25,6 +30,8 @@ export const light = defineTask({
     'What was traced is kept. A new --grade makes new pages of it in a second:',
     '  { "strength": { "sky": 1.4, "candles": 0.7 }, "tint": { "bounce": [0.9, 1, 1.05] }, "limit": 4, "least": 0.01 }',
     '  Light that went from one yellow wall to the next six times is red. That tint on what the walls give back takes it out again.',
+    '  "switched": ["shop", "office"] in it has those groups of lamps go on and off by themselves in the game: every wall has the one that lights it most over its own light,',
+    '  and a floor that goes from one to the other is cut there. The loader has them by name: level.lightSwitches.shop.strength = 0.',
   ],
   options: {
     out: {

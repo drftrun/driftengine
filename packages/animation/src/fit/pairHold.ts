@@ -19,6 +19,7 @@ import type { PersonJoints } from '../alive/standing.ts';
 import type { JointLimits } from '../limits.ts';
 import { LimbBlend } from '../limbBlend.ts';
 import { createPose } from '../pose.ts';
+import { flipOf } from './elbowFlips.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
@@ -64,7 +65,10 @@ const COSTS = {
   short: 6,
   place: 0.2,
   lifted: 0.02,
+  flips: 0.4,
 };
+/** Farther than this in one picture an elbow is thrown and does not go there, in metres: whoever is thrown over somebody goes fast. */
+const GOES = 0.25;
 /** How far up fingers go for each metre along, that go on from their forearm. */
 const UPWARD = 0.35;
 const [PRESSED, OFF, TOUCHES, LEANS] = [0.01, 0.006, 0.008, 0.03];
@@ -93,6 +97,21 @@ const ELBOWS: readonly V[] = [
   [1, 0.3, -0.6],
   [0.6, 0.4, 1],
 ];
+/** What a choice goes by beside the few pictures it is asked in. */
+export interface ChooseOptions {
+  readonly known?: Chosen | undefined;
+  readonly isRough?: boolean;
+  readonly all?: readonly number[];
+  /** Poses both for one of `all`, with nobody else's hands laid. */
+  readonly standAt?: (picture: number) => void;
+}
+/** Where a hand holds and how its elbow goes there, and what it costs that this is not the place that was asked for. */
+export interface Chosen {
+  readonly place: NonNullable<HoldOn['place']>;
+  readonly elbow: V;
+  readonly costs: number;
+}
+
 /** How far round them and along the bone another place may be, in radians and in shares of the bone, where the one asked for has the arm in them. */
 const ROUNDS = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, -0.2, -0.4, -0.6, -0.8, -1, -1.2];
 const ALONGS = [0, 0.18, -0.18];
@@ -115,6 +134,11 @@ export class HoldOn {
   readonly onArm: 'left' | 'right' | null;
   /** The parts of them it is on, and all of them: an arm of theirs that hangs is in the way of one that comes round it. */
   readonly theirs: Uint8Array;
+  /**
+   * And of those the part that is named and what joins it, which is where its place is looked for. Come in from outside to the first of them there is, a place on a thigh that is drawn up was on
+   * their chest, thirty centimetres from it, and went along with that leg.
+   */
+  private readonly named: Uint8Array;
   private readonly all: Uint8Array;
   private readonly hand: Points;
   /** The hand without its fingers, which is what lies on them: those are laid on one by one after (`FingersOn`). */
@@ -209,10 +233,27 @@ export class HoldOn {
         ? 1
         : 0,
     );
+    const parentOf = (joint: number): number => other.skeleton.joints[joint]?.parent ?? -1;
+    this.named = this.theirs.map((is, k) => {
+      const joint = other.touch.solid.joints[k] as number;
+      return is === 1 && (joint === on || parentOf(joint) === on || parentOf(on) === joint) ? 1 : 0;
+    });
+    if (this.named.every((is) => is === 0)) this.named.set(this.theirs);
   }
 
-  /** The place and the elbow for all of it, from some pictures of it: `poseAt` poses both, whoever holds as they are without it. */
-  choose(pictures: readonly number[], poseAt: (picture: number) => void): void {
+  /**
+   * The place and the elbow for all of it, from some pictures of it: `poseAt` poses both, whoever holds as they are without it. Answers what was best.
+   *
+   * `known` is what was best in an attempt before, with the two a little nearer or farther: it is asked first, and most of the others are worse after a picture or two of it. Where `isRough` it and what is round it
+   * are all that is asked, which is enough to tell one attempt from another.
+   *
+   * `all` is every picture it is on them in, or comes there or goes, for whether an elbow flips in one of those that nobody asks.
+   */
+  choose(
+    pictures: readonly number[],
+    poseAt: (picture: number) => void,
+    { known, isRough = false, all = [], standAt = poseAt }: ChooseOptions = {},
+  ): Chosen {
     const own = this.other.skeleton.joints;
     const isArm = this.theirs.some(
       (is, k) =>
@@ -251,13 +292,16 @@ export class HoldOn {
         const far = Math.hypot(...place.at.map((x, c) => x - (first.at[c] as number)));
         places.push({ place, costs: COSTS.place * far });
       }
+    const lines = this.linesIn(all, standAt);
+    const long = this.arm.long;
     let least = Infinity;
-    let best = { place: first, elbow: ELBOWS[0] as V, costs: 0 };
+    let best: Chosen = { place: first, elbow: ELBOWS[0] as V, costs: 0 };
     /* What a place and an elbow cost through all of it, or as soon as that is more than the least there is. */
     const asks = (place: NonNullable<HoldOn['place']>, elbow: V, costs: number): void => {
       /* Lifted over its shoulder an elbow saves a few millimetres, and everybody sees it. */
       const hangs = dot(unit(elbow), HANGS);
-      let sum = (costs + COSTS.lifted * (1 - hangs)) * pictures.length;
+      const thrown = Math.max(0, flipOf(lines(place), elbow, long) - GOES);
+      let sum = (costs + COSTS.lifted * (1 - hangs) + COSTS.flips * thrown) * pictures.length;
       this.place = place;
       this.elbow = elbow;
       for (const picture of pictures) {
@@ -269,7 +313,8 @@ export class HoldOn {
       if (sum < least * pictures.length)
         [least, best] = [sum / pictures.length, { place, elbow, costs }];
     };
-    for (const { place, costs } of places) {
+    if (known !== undefined) asks(known.place, known.elbow, known.costs);
+    for (const { place, costs } of isRough && known !== undefined ? [] : places) {
       /* The one asked for is asked with every elbow, and another only where that was not good. */
       if (costs > 0 && least < 0.016) break;
       ELBOWS.forEach((elbow) => asks(place, elbow, costs));
@@ -299,6 +344,52 @@ export class HoldOn {
     this.off = 0;
     this.inside.hand = this.inside.arm = -1;
     this.inside.gap = 0;
+    return best;
+  }
+
+  /** The way from the shoulder to where the wrist is to be in every one of some pictures, for any place that is asked: in the chest's axes, its x to the side the arm is on. */
+  private linesIn(
+    all: readonly number[],
+    standAt: (picture: number) => void,
+  ): (place: NonNullable<HoldOn['place']>) => Float64Array {
+    const { mine, other, turned, arm } = this;
+    const joint = jointOf(other.skeleton.joints, this.hold.on) * 16;
+    const s = this.hold.hand === 'left' ? 1 : -1;
+    const [c, root] = [this.chest * 16, arm.root * 16 + 12];
+    /* Where the joint that is held is, and the chest and the shoulder of whoever holds: all that a line goes by. */
+    const stands = all.map((picture) => {
+      standAt(picture);
+      const { world } = mine.skeleton;
+      return {
+        on: other.skeleton.world.slice(joint, joint + 16),
+        theirs: other.at.slice(),
+        own: mine.at.slice(),
+        chest: world.slice(c, c + 12),
+        shoulder: world.slice(root, root + 3),
+      };
+    });
+    const known = new Map<NonNullable<HoldOn['place']>, Float64Array>();
+    return (place) => {
+      const was = known.get(place);
+      if (was !== undefined) return was;
+      const lines = new Float64Array(stands.length * 3);
+      stands.forEach(({ on, theirs, own, chest, shoulder }, f) => {
+        const [at, out, fingers] = [place.at, place.out, place.fingers].map((v, k) =>
+          here(told(on, v, k === 0 ? 1 : 0), theirs, own, k === 0 ? 1 : 0),
+        ) as [V, V, V];
+        const palm: V = [-out[0], -out[1], -out[2]];
+        const turn = turned.turn(palm, fingers, new Float64Array(4));
+        const wrist = turned.wrist(at, palm, this.lifted, turn, new Float64Array(3));
+        for (let k = 0; k < 3; k += 1)
+          for (let r = 0; r < 3; r += 1)
+            lines[f * 3 + k]! +=
+              ((wrist[r] as number) - (shoulder[r] as number)) *
+              (chest[k * 4 + r] as number) *
+              (k === 0 ? s : 1);
+      });
+      known.set(place, lines);
+      return lines;
+    };
   }
 
   /**
@@ -608,7 +699,7 @@ export class HoldOn {
     let by = 0.35;
     while (by > 0) {
       vec3.set(AT, middle[0] + out[0] * by, middle[1] + out[1] * by, middle[2] + out[2] * by);
-      const isNear = ask(this.ground, this.theirs, AT, HIT);
+      const isNear = ask(this.ground, this.named, AT, HIT);
       const far = isNear ? (HIT[FAR] as number) : 0.012;
       if (isNear && far < 0.002) break;
       by -= Math.max(0.002, far * 0.8);
@@ -630,7 +721,7 @@ export class HoldOn {
         at[1] + u[1] * dx + v[1] * dy,
         at[2] + u[2] * dx + v[2] * dy,
       );
-      if (ask(this.ground, this.theirs, AT, HIT))
+      if (ask(this.ground, this.named, AT, HIT))
         for (let r = 0; r < 3; r += 1) looks[r] = (looks[r] as number) + (HIT[r] as number);
     }
     const skin = unit(looks);

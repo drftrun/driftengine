@@ -4,12 +4,12 @@
  *
  * Imports nothing but the tracer, since every thread loads it.
  */
+import { betweenOf } from './between.ts';
 import { LOOKS, PATCHES } from './guide.ts';
 import { createTracer } from './trace.ts';
 import {
   BURIED,
   GATHERED,
-  PLACE,
   SLOPE,
   TILT,
   TURNED,
@@ -68,33 +68,8 @@ export function createWork(
   const bright = (list: Float64Array, at: number): number =>
     0.2126 * list[at]! + 0.7152 * list[at + 1]! + 0.0722 * list[at + 2]!;
 
-  /** Whether anything stands on the surface between one texel and another: looked at a little over it. */
-  const walled = (i: number, j: number): boolean => {
-    if (j < 0) return false;
-    const a = first[i]! * PLACE;
-    const b = first[j]! * PLACE;
-    const far = Math.hypot(
-      places[b]! - places[a]!,
-      places[b + 1]! - places[a + 1]!,
-      places[b + 2]! - places[a + 2]!,
-    );
-    if (far === 0) return false;
-    const over = Math.max(scene.skin * 2, far * 0.3);
-    const [ox, oy, oz] = [0, 1, 2].map((c) => places[a + c]! + places[a + 6 + c]! * over) as [
-      number,
-      number,
-      number,
-    ];
-    const [dx, dy, dz] = [0, 1, 2].map((c) => places[b + c]! + places[b + 6 + c]! * over) as [
-      number,
-      number,
-      number,
-    ];
-    const long = Math.hypot(dx - ox, dy - oy, dz - oz);
-    return (
-      long > 0 && rays.any(ox, oy, oz, (dx - ox) / long, (dy - oy) / long, (dz - oz) / long, long)
-    );
-  };
+  const isBetween = betweenOf(rays, { first, places }, scene.skin);
+  const walled = (i: number, j: number): boolean => j >= 0 && isBetween(i, j);
 
   return ({ kind, from, count, rays: wanted }) => {
     const marks = new Uint8Array(count);

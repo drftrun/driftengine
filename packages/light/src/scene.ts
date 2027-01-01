@@ -46,9 +46,15 @@ export interface BakeMesh {
   /**
    * How it is laid out on a page. `'charts'`: worked out, in as many pieces as it needs. `'metres'`: its `lightmapUvs` are its
    * pieces laid flat, in metres, which whoever builds walls from code knows best. `'shared'`: as `'metres'`, and pieces may lie
-   * on each other, as all leaves of one tree may. `'metres'` where it has `lightmapUvs`, else `'charts'`.
+   * on each other, as all leaves of one tree may. `'metres'` where it has `lightmapUvs`, else `'charts'`. `'corners'`: on no page,
+   * its light is kept at its points: see `cornerLightOf`.
    */
-  readonly layout?: 'charts' | 'metres' | 'shared';
+  readonly layout?: 'charts' | 'metres' | 'shared' | 'corners';
+  /**
+   * What of a sun that is baked `'whole'` its page has. `'bounce'`: what surfaces give back of it and no more, for a floor that is
+   * drawn with the live sun because somebody walks on it and throws a shadow. It has a page apart from those that have all of it.
+   */
+  readonly sun?: Exclude<BakeOf, 'none'>;
 }
 
 /** What becomes of a light: all of it baked, only what surfaces give back of it, or nothing. */

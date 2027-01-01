@@ -87,7 +87,8 @@ describe('an arm that holds nobody', () => {
           .map(({ hand }, k) => Math.hypot(...hand.map((x, c) => x - all[k]!.hand[c]!))),
       );
     expect(most(was)).toBeGreaterThan(0.06);
-    expect(most(is)).toBeLessThan(0.02);
+    /* Pressed in by no more than flesh gives, which is what it is not moved for (`FLESH`). */
+    expect(most(is)).toBeLessThan(0.03);
     expect(fastest(is)).toBeLessThan(fastest(was) * 1.3);
   });
 

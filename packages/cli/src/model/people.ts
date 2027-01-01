@@ -9,6 +9,7 @@ import { Refusal } from '../task.ts';
 import { drape } from './drape.ts';
 import { bodyKept, keptBody } from './garment/bare.ts';
 import { garmentOn } from './garment/make.ts';
+import { heldLike } from './heldLike.ts';
 import { fitted } from './garment/stiff.ts';
 import { threadsKept } from './garment/threads.ts';
 import { singleHairs, styled, together } from './head/hair.ts';
@@ -594,6 +595,54 @@ const fit = defineStep({
   },
 });
 
+const hold = defineStep({
+  name: 'hold',
+  group: 'people',
+  title: 'Hold it like the skin',
+  about:
+    'A part that was made or brought in goes with the bones the skin under it goes with, each corner as the place nearest to it: a shoe, a glove, a garment from somewhere else. What is stiff wants "fit"',
+  fields: {
+    what: { kind: 'parts', needed: true, about: 'What is held' },
+    like: {
+      kind: 'parts',
+      about: 'What it is held like: everything of them that is skin where left out',
+    },
+  },
+  example: { what: 'shoe' },
+  run(model, { what, like }, { note }) {
+    personIn(model, 'This model');
+    const surfaces = surfacesOf(model);
+    const parts = meant(model, what);
+    const from = (like === undefined ? model.meshes.map((_, i) => i) : meant(model, like)).filter(
+      (i) => {
+        const one = model.meshes[i]!;
+        return (
+          !parts.includes(i) &&
+          'joints' in one &&
+          one.joints !== undefined &&
+          (like !== undefined || /skin|body/i.test(surfaces[i]!.name))
+        );
+      },
+    );
+    if (from.length === 0)
+      throw new Refusal(
+        'There is nothing to hold it like: no part called skin or body goes with bones',
+        {
+          fix: 'Name one that does with "like"',
+        },
+      );
+    const meshes = [...model.meshes];
+    for (const part of parts) {
+      meshes[part] = heldLike(
+        meshOf(model, part),
+        from.map((i) => meshOf(model, i)),
+      );
+      note?.(`${surfaces[part]!.name}: held like ${from.map((i) => surfaces[i]!.name).join(', ')}`);
+    }
+    return { ...model, meshes };
+  },
+});
+
 /** What of somebody is neither skin nor worn. */
 const NOT_WORN = /hair|eye|lash|brow|teeth|mouth|tongue|beard/i;
 /** How far something that is worn goes in under the edge of what is over it, in metres: farther in it is taken out, and comes through nothing. */
@@ -602,4 +651,4 @@ const TUCKED = 0.012;
 const goesUnder = (name: string): boolean =>
   !/shoe|boot|glove|hands|hat|helm|head|belt|armou?r|plate/i.test(name);
 
-export const PEOPLE_STEPS: readonly Step[] = [person, head, hair, wear, drape, fit];
+export const PEOPLE_STEPS: readonly Step[] = [person, head, hair, wear, drape, fit, hold];

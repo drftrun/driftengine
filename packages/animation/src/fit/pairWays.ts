@@ -106,6 +106,8 @@ export class PairWays {
   private limbs: Float32Array | null = null;
   private stuck: Uint8Array | null = null;
   private isHeld = new Uint8Array(0);
+  /** The way that was chosen for trunks, for each moment. What is asked for a leg after that goes no nearer for an arm than this did. */
+  private forTrunks: readonly Way[] | null = null;
   private readonly mayLift: Uint8Array;
 
   constructor(
@@ -188,6 +190,7 @@ export class PairWays {
       for (let c = 0; c < 3; c += 1)
         way[f * 3 + c] = (from[c] as number) + ((to[c] as number) - (from[c] as number)) * t;
     }
+    if (stuck === null) this.forTrunks = path;
     const even = evened(evened(way, step), step);
     const [mine, theirs] = this.shares();
     const out = [new Float64Array(count * 3), new Float64Array(count * 3)] as const;
@@ -338,16 +341,19 @@ export class PairWays {
     /* How far whoever reaches leans in, by the arm of theirs that is the shortest for it. */
     const leans = new Float32Array(ways.length);
     const f = Math.min(this.count - 1, moment * this.step);
+    const went = this.stuck === null ? null : (this.forTrunks?.[moment] ?? null);
     this.pose(f);
     for (const { by, arm, toward, isExact = false } of holds) {
       const to = toward(f / this.rate);
       if (to === null) continue;
       /* The second goes: whom the first holds goes with them, and the second's own shoulder. */
       const sign = by === 0 ? 1 : -1;
-      const is = Math.hypot(...to);
+      const farBy = (way: Way): number =>
+        Math.hypot(...to.map((x, c) => x + sign * (way[c] as number)));
+      /* One that was too short as it was recorded is held to that and to no more; and for a leg, to how short it was for their trunks. */
+      const is = Math.max(Math.hypot(...to), went === null || isExact ? 0 : farBy(went));
       ways.forEach((way, i) => {
-        const far = Math.hypot(...to.map((x, c) => x + sign * (way[c] as number)));
-        /* One that was too short as it was recorded is held to that and to no more. */
+        const far = farBy(way);
         const most = Math.max(arm + (isExact ? 0 : lean), is);
         out[i] =
           (out[i] as number) + (isExact ? COSTS.lands : COSTS.short) * Math.max(0, far - most);

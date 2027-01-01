@@ -4,6 +4,7 @@
  * What it gives up is what is farther off than a hand's breadth, which is told as that. What would make it wrong is a skeleton that was posed again without
  * `follows`.
  */
+import { MAX_JOINTS } from '@driftengine/core';
 import { mat4, vec3 } from 'gl-matrix';
 
 import type { Skeleton } from '../skeleton.ts';
@@ -24,7 +25,10 @@ export const NOWHERE = 0.1;
 const HIT = new Float64Array(5);
 const AT = vec3.create();
 const WHERE = new Float64Array(MANY * 3);
-const GOES = new Float64Array(12);
+/** For each joint the way of its places from how they were built to where the other one is asked, twelve numbers, and by which question it was worked out. */
+const GOES = new Float64Array(MAX_JOINTS * 12);
+const TOLD = new Uint32Array(MAX_JOINTS);
+let asked = 0;
 const MIDDLE = vec3.create();
 
 /** Have a body that is asked be where its skeleton is posed. */
@@ -46,12 +50,14 @@ export function farsOf(
   out: Float64Array,
 ): void {
   const { palette } = mine.skeleton;
-  let last = -1;
+  /* Once for each joint and not for each place: they come spread over a limb and so mixed. */
+  asked = (asked + 1) >>> 0 || 1;
   vec3.zero(MIDDLE);
   for (let i = 0; i < count; i += 1) {
     const joint = joints[i] as number;
-    if (joint !== last) {
-      /* From how it was built to how it is posed, into the world, and to where the other one stands: once for each joint. */
+    const o = joint * 12;
+    if (TOLD[joint] !== asked) {
+      /* From how it was built to how it is posed, into the world, and to where the other one stands. */
       for (let c = 0; c < 4; c += 1)
         for (let r = 0; r < 3; r += 1) {
           let sum = 0;
@@ -61,17 +67,17 @@ export function farsOf(
               x += (mine.at[k * 4 + w] as number) * (palette[joint * 16 + c * 4 + k] as number);
             sum += x * (other.at[r * 4 + w] as number);
           }
-          GOES[c * 3 + r] = sum;
+          GOES[o + c * 3 + r] = sum;
         }
-      last = joint;
+      TOLD[joint] = asked;
     }
     const [x, y, z] = [at[i * 3] as number, at[i * 3 + 1] as number, at[i * 3 + 2] as number];
     for (let c = 0; c < 3; c += 1) {
       const v =
-        (GOES[c] as number) * x +
-        (GOES[3 + c] as number) * y +
-        (GOES[6 + c] as number) * z +
-        (GOES[9 + c] as number);
+        (GOES[o + c] as number) * x +
+        (GOES[o + 3 + c] as number) * y +
+        (GOES[o + 6 + c] as number) * z +
+        (GOES[o + 9 + c] as number);
       WHERE[i * 3 + c] = v;
       MIDDLE[c] = (MIDDLE[c] as number) + v / count;
     }
@@ -87,6 +93,10 @@ export function farsOf(
       ),
     );
   const near = around(ground, parts, MIDDLE, reach + 1e-3);
+  if (!near.subarray(0, ground.into.length).includes(1)) {
+    out.fill(NOWHERE, 0, count);
+    return;
+  }
   for (let i = 0; i < count; i += 1) {
     vec3.set(AT, WHERE[i * 3] as number, WHERE[i * 3 + 1] as number, WHERE[i * 3 + 2] as number);
     out[i] = ask(ground, near, AT, HIT) ? (HIT[FAR] as number) : NOWHERE;

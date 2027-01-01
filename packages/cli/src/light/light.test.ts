@@ -91,3 +91,33 @@ it('PIECES THAT LIE ON EACH OTHER ARE SAID BY THE NAME OF THEIR MESH where the b
   level('flat.drft', new Float32Array([0, 0, 0, 3, 3, 3, 3, 0]));
   expect((await bake({}, 'flat.drft')).heard).toContain('full with 1 chart;');
 });
+
+it('GROUPS OF LAMPS THAT GO ON AND OFF BY THEMSELVES ARE IN THE ONE FILE, with the floor in as many pieces as it has grounds, and nothing is traced for it', async () => {
+  const lamp = (x: number, z: number, group: string) => ({
+    x,
+    y: 0.6,
+    z,
+    r: 1,
+    g: 1,
+    b: 1,
+    radius: 4,
+    group,
+  });
+  put(
+    'rooms.json',
+    JSON.stringify({ lamps: [lamp(0.7, 2.3, 'shop'), lamp(2.3, 0.7, 'office')], samples: false }),
+  );
+  put('on.json', JSON.stringify({ switched: ['shop', 'office', 'cellar'] }));
+  const wide = { lights: 'rooms.json', density: 6, rays: 16 };
+  const plain = await bake({ ...wide, out: 'rooms.drft' });
+  expect(plain.heard).not.toContain('left out there');
+  const { lit, heard } = await bake({ ...wide, out: 'rooms.on.drft', grade: 'on.json' });
+  expect(lit.traced).toBe(false);
+  expect(heard).toContain('the grade has "cellar"');
+  const file = readDrft(Uint8Array.from(readFileSync(path.join(root, 'rooms.on.drft'))).buffer);
+  expect(file.lightBinds.map(({ second }) => second?.group).sort()).toEqual(['office', 'shop']);
+  expect(file.lightPages).toHaveLength(2);
+  for (const { page, second } of file.lightBinds) expect(second!.page).toBe(page - 1);
+  put('wrong.json', JSON.stringify({ switched: 'shop' }));
+  await expect(bake({ ...wide, grade: 'wrong.json' })).rejects.toThrow('a list of names');
+});

@@ -76,16 +76,16 @@ A step that is told something it does not take says so, with what it does take, 
 | The whole model          | `origin`, `size`, `name`                                                                                                                                  |
 | Where its parts are      | `move`, `turn`, `scale`, `place`, `mirror`, `copy`                                                                                                        |
 | Which parts there are    | `remove`, `keep`, `rename`, `join`, `split`                                                                                                               |
-| Its triangles            | `weld`, `smooth`, `simplify`, `flip`, `levels`                                                                                                            |
+| Its triangles            | `weld`, `smooth`, `simplify`, `finer`, `melt`, `flip`, `levels`                                                                                           |
 | New shapes               | `box`, `ball`, `cylinder`, `tube`, `ring`, `capsule`, `sheet`, `lathe`, `extrude`, `sweep`, `wall`, `arch`, `stairs`, `letters`, `rock`, `ground`, `tree` |
 | Shapes out of others     | `cut`, `unite`, `cross`                                                                                                                                   |
 | Whole places             | `rooms`, `loose`                                                                                                                                          |
-| How it looks             | `surface`, `pattern`, `picture`, `pictures`, `paint`, `wrap`, `slide`                                                                                     |
+| How it looks             | `surface`, `pattern`, `picture`, `unfold`, `cast`, `pictures`, `paint`, `wrap`, `slide`, `unfold`, `cast`                                                 |
 | Years                    | `round`, `weather`                                                                                                                                        |
 | Light                    | `light`, `lamp`                                                                                                                                           |
 | What a game does with it | `hinge`, `spot`, `role`, `solids`, `walkable`, `collide`, `data`, `behave`                                                                                |
 | Movements                | `movement`                                                                                                                                                |
-| People                   | `person`, `head`, `hair`, `wear`, `drape`, `fit`                                                                                                          |
+| People                   | `person`, `head`, `hair`, `wear`, `drape`, `fit`, `hold`                                                                                                  |
 | By hand                  | `sculpt`, `edit`                                                                                                                                          |
 
 `rooms`, `solids`, `walkable`, `role` and `spot` make a level: see [A level in one
@@ -105,6 +105,33 @@ makes narrow places darker, in the part's own colours:
 A colour lies on the points of a mesh, so `weather` splits triangles until there are enough of them, and
 the table above comes out at 56,000. Put `{ "do": "simplify", "error": 0.002 }` after it: that keeps what
 is painted where it is and brings the table to 2,764, with its wear.
+
+`finer` goes the other way: every triangle becomes four and a rough shape comes out round, with its picture, what moves
+it and every edge sharper than `sharp` where they were. `melt` makes one soft skin out of closed shapes that touch, with
+no crease where they met. A shoe out of a ball, a box and a post:
+
+```json
+{ "do": "melt", "what": "shoe*", "grid": 0.003, "soft": 0.006 }
+```
+
+## Detail drawn onto fewer triangles
+
+A part that was sculpted, or a cloth of a million triangles, is drawn onto a plain one that lies over it. `unfold` gives
+the plain one every place once on its picture, and `cast` then looks from a little outside of each texel straight in and
+draws what it meets there: its relief, how shut in the place is, and its colours.
+
+```json
+[
+  { "do": "unfold", "what": "jacket", "size": 2048 },
+  { "do": "cast", "what": "jacket", "from": "jacket-sculpted", "outside": 0.01, "within": 0.014 }
+]
+```
+
+`outside` has to be more than anything stands out of the plain one. Two sides that are closer together than both of them,
+as in a narrow slot, get a little of each other.
+
+`unfold` takes several parts at once. What they had on, a weave or a colour, is drawn onto the one sheet they share, and
+`join` then makes them one part that is drawn at once: a sweater and its bands.
 
 ## Doors and handles
 

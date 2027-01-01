@@ -10,6 +10,11 @@ import { mostlyGutters } from './gutters.ts';
 import { type Box, Page } from './packing.ts';
 import type { BakeMesh } from './scene.ts';
 
+/** A page as large as it came out, and which parts of the light are left out on it: whoever draws leaves out what a page holds, for all that is on it. */
+export interface LaidPage extends Box {
+  readonly without?: readonly string[];
+}
+
 /** How fine light is laid out, and how large and how many pages may be. */
 export interface LayoutOptions {
   /** Texels a metre. 12 where absent: enough for a chair's shadow, a page of 2,048 for 170 metres of a wall 170 high. */
@@ -36,6 +41,8 @@ export interface LaidMesh {
   readonly density: number;
   readonly charts: Unfolded['charts'];
   readonly isShared: boolean;
+  /** Whether its light is read off this page for its corners, and the page is thrown away. */
+  readonly isCorners: boolean;
   /** Texels it takes with the ones kept free round its charts, for all of its copies, and how many of them are those. */
   readonly room: number;
   readonly free: number;
@@ -43,7 +50,7 @@ export interface LaidMesh {
 
 /** Where on which page everything has its light. */
 export interface Layout {
-  readonly pages: readonly Box[];
+  readonly pages: readonly LaidPage[];
   /** By the level's own meshes; null for one that gets no light. */
   readonly meshes: readonly (LaidMesh | null)[];
   /** Texels a metre after everything fitted. */
@@ -73,7 +80,7 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
     ({ mesh, role = 'lit', layout = mesh.lightmapUvs === undefined ? 'charts' : 'metres' }) =>
       role !== 'lit'
         ? null
-        : layout === 'charts'
+        : layout === 'charts' || layout === 'corners'
           ? unfold(mesh)
           : unfolded(mesh, layout === 'shared'),
   );
@@ -129,8 +136,12 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
         thinner[i] = thinner[i]! * 0.94;
       }
     });
-    units.sort((a, b) => b.size - a.size || a.mesh - b.mesh);
+    const isLast = ({ mesh }: { readonly mesh: number }): number =>
+      meshes[mesh]!.layout === 'corners' ? 1 : 0;
+    units.sort((a, b) => isLast(a) - isLast(b) || b.size - a.size || a.mesh - b.mesh);
     const open: Page[] = [];
+    /* Those with the sun by its bounce alone are on pages of their own, and those whose light goes to their corners on the last ones, which are thrown away. */
+    const kinds: string[] = [];
     const out: (LaidMesh | null)[] = meshes.map(() => null);
     const placed: {
       unit: (typeof units)[number];
@@ -140,22 +151,27 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
     for (const unit of units) {
       const order = tallest(unit.boxes);
       const boxes = order.map((k) => unit.boxes[k]!);
+      const { sun, layout } = meshes[unit.mesh]!;
+      const kind = `${sun === 'bounce' ? 'bounce' : ''} ${layout === 'corners' ? 'corners' : ''}`;
       let on = 0;
       let spots = null;
-      for (; on < open.length && spots === null; on++) spots = open[on]!.put(boxes);
+      for (; on < open.length && spots === null; on++)
+        if (kinds[on] === kind) spots = open[on]!.put(boxes);
       if (spots === null) {
         if (open.length === most) return null;
         const fresh = new Page(page, page);
         spots = fresh.put(boxes)!;
         on = open.push(fresh);
+        kinds.push(kind);
       }
       const byBox: { x: number; y: number }[] = [];
       order.forEach((k, j) => (byBox[k] = spots[j]!));
       placed.push({ unit, page: on - 1, spots: byBox });
     }
-    const sizes = open.map((one) => ({
+    const sizes = open.map((one, i): LaidPage => ({
       width: four(one.used.width),
       height: four(one.used.height),
+      ...(kinds[i]!.startsWith('bounce') ? { without: ['sun'] } : {}),
     }));
     let surface = 0;
     let tiny = 0;
@@ -202,6 +218,7 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
         density: each / scale[i]!,
         charts: one.charts,
         isShared: one.isShared,
+        isCorners: meshes[i]!.layout === 'corners',
         room: unit.size,
         free: unit.size - used,
       };

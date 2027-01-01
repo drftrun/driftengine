@@ -14,6 +14,13 @@
  *    28  u32  how many places
  *    ..  f32 × 4 a copy, in the order of its `INST` group
  *    ..  a place: f32 × 2 where on the mesh's own coordinates, f32 × 3 where that lay
+ *
+ * And after the bindings, since 1.33, where any mesh has a second light over its own that is switched by itself. A reader before that stops at the last
+ * binding, and has the level with those lamps out:
+ *
+ *     0  u32  how many groups of lamps
+ *    ..  a group: u32 how many bytes its name has, then those, up to a multiple of four
+ *    ..  a binding, in the same order: u32 its group counted from 1, 0 for none; u32 the page with its second light
  */
 import { DrftError } from './drftFormat.ts';
 import type { MeshData } from './meshData.ts';
@@ -30,6 +37,8 @@ export interface DrftLightBind {
   readonly copies?: Float32Array;
   /** Five numbers a place, from `placesOn`; empty where whoever baked the light did not say. */
   readonly places: Float32Array;
+  /** A page of more light over its own, at the same place of it, and the group of lamps it is of: switched by that name while the game runs. */
+  readonly second?: { readonly page: number; readonly group: string };
 }
 
 const HEAD = 32;
@@ -61,8 +70,33 @@ export function buildLightBinds(binds: readonly DrftLightBind[]): Uint8Array {
         at += 4;
       }
   }
-  return out;
+  const groups = [
+    ...new Set(binds.flatMap(({ second }) => (second === undefined ? [] : [second.group]))),
+  ];
+  if (groups.length === 0) return out;
+  const names = groups.map((name) => new TextEncoder().encode(name));
+  const more = new Uint8Array(
+    4 + names.reduce((sum, name) => sum + 4 + four(name.length), 0) + binds.length * 8,
+  );
+  const over = new DataView(more.buffer);
+  over.setUint32(0, names.length, true);
+  let to = 4;
+  for (const name of names) {
+    over.setUint32(to, name.length, true);
+    more.set(name, to + 4);
+    to += 4 + four(name.length);
+  }
+  for (const { second } of binds) {
+    over.setUint32(to, second === undefined ? 0 : groups.indexOf(second.group) + 1, true);
+    over.setUint32(to + 4, second?.page ?? 0, true);
+    to += 8;
+  }
+  const whole = new Uint8Array(size + more.length);
+  whole.set(out);
+  whole.set(more, size);
+  return whole;
 }
+const four = (bytes: number): number => Math.ceil(bytes / 4) * 4;
 
 /** What `buildLightBinds` wrote. */
 export function readLightBinds(
@@ -95,7 +129,22 @@ export function readLightBinds(
     const places = floats(placed * 5);
     out.push({ mesh, page, region, ...(copied === 0 ? {} : { copies }), places });
   }
-  return out;
+  if (at + 4 > byteLength) return out;
+  const groups = Array.from({ length: view.getUint32(at, true) }, (): string => {
+    const length = at + 8 > byteLength ? Infinity : view.getUint32(at + 4, true);
+    if (at + 8 + length > byteLength) throw new DrftError('LMBD ends inside the name of a light');
+    const name = new TextDecoder().decode(new Uint8Array(buffer, offset + at + 8, length).slice());
+    at += 4 + four(length);
+    return name;
+  });
+  at += 4;
+  if (at + count * 8 > byteLength) throw new DrftError('LMBD ends inside its second lights');
+  return out.map((bind, i) => {
+    const group = groups[view.getUint32(at + i * 8, true) - 1];
+    return group === undefined
+      ? bind
+      : { ...bind, second: { page: view.getUint32(at + i * 8 + 4, true), group } };
+  });
 }
 
 /** What a page's coordinates may be off by and still be on the triangle: rounding, and an edge two of them share. */

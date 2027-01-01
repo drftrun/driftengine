@@ -4,7 +4,10 @@ import { placesOn } from '@driftengine/drft';
 import { type LightBefore, carriedOver, keptFrom, placesIn, thingsOf } from './again.ts';
 import { cellsOf } from './clean.ts';
 import { LOOKS, PATCHES, madeGuide, planGuide } from './guide.ts';
-import { type Grade, type LightParts, grade, gradeSamples } from './grade.ts';
+import { betweenOf } from './between.ts';
+import { createRays } from './wide.ts';
+import { type CornerLight, cornersOn, takeCorners } from './corners.ts';
+import { type Grade, type LightParts, grade, gradeSamples, heldBy } from './grade.ts';
 import { type Layout, type LayoutOptions, determinant, layOut } from './layout.ts';
 import { prepare } from './prepare.ts';
 import type { BakeMesh, BakeScene } from './scene.ts';
@@ -44,6 +47,8 @@ export interface BakedLight {
   /** The level's meshes with `lightmapUvs`, in the order they came; one that got no light as it was. */
   readonly meshes: readonly MeshData[];
   readonly pages: readonly DrftLightPage[];
+  /** The light of what was to have it at its corners and on no page. */
+  readonly corners: readonly CornerLight[];
   /** What wears which page, by the level's own order of meshes. */
   readonly binds: readonly DrftLightBind[];
   readonly samples: DrftLightSamples | null;
@@ -200,11 +205,17 @@ export async function bakeLight(level: BakeScene, options: BakeOptions = {}): Pr
       },
       signal,
     );
-    const cells = cellsOf(texels, marks, (options.gutter ?? 2) + 1);
+    const cells = cellsOf(
+      texels,
+      marks,
+      (options.gutter ?? 2) + 1,
+      betweenOf(createRays(scene.bvh), texels, scene.skin),
+    );
     onProgress('cleaning', 0);
     made = {
       names: parts,
       pages: layout.pages,
+      corners: cornersOn(layout),
       cells: { page: cells.page, at: cells.at, normals: cells.normals },
       light: await pool.cleaned(cells, light),
       ...(inAir === 0 ? {} : { air: inTheOpen(air, airLight, airMarks, parts.length) }),
@@ -212,12 +223,19 @@ export async function bakeLight(level: BakeScene, options: BakeOptions = {}): Pr
   } finally {
     pool.close();
   }
-  const pages = grade(made, options.grade);
+  const { pages, corners } = takeCorners(
+    made,
+    grade(made, options.grade),
+    level.meshes.map(({ mesh }) => mesh),
+  );
   let buried = 0;
   for (const mark of marks) if (mark & BURIED) buried += 1;
-  const meshes = level.meshes.map(({ mesh }, i) => layout.meshes[i]?.mesh ?? mesh);
+  const meshes = level.meshes.map(({ mesh }, i) => {
+    const laid = layout.meshes[i];
+    return laid == null || laid.isCorners ? mesh : laid.mesh;
+  });
   const binds = layout.meshes.flatMap((laid, mesh): DrftLightBind[] =>
-    laid === null
+    laid === null || laid.isCorners
       ? []
       : [
           {
@@ -234,8 +252,9 @@ export async function bakeLight(level: BakeScene, options: BakeOptions = {}): Pr
     layout,
     meshes,
     pages,
+    corners,
     binds,
-    samples: gradeSamples(made, options.grade ?? {}, pages[0]?.holds ?? []),
+    samples: gradeSamples(made, options.grade ?? {}, heldBy(pages)),
     parts: made,
     notes,
     before: { ...known, marks, light },
