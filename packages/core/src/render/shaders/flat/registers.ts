@@ -75,15 +75,17 @@ const MODEL_TAKES: Readonly<Record<string, number>> = {
 };
 
 /**
- * Whether the program of a lean draw is long, or of a whole one, `lean` being null, which always is. `model` is what shades it, and
- * one a game wrote itself is taken to be long. `sceneHas` says which of the lit stage's switches are on.
+ * What reading the still shadow of the sun four texels at a time takes beside the rest. Of 124 programs that are not long every one with so much left kept nothing in memory for it, and most of the
+ * others some. That of what moves is read by itself after it, so what it takes is not counted beside this, as long as it is read a texel at a time.
  */
-export function isLong(
-  lean: LeanDraw | null,
+const FOURS_TAKE = 67;
+
+/** What a program takes of the purse. */
+function takenBy(
+  lean: LeanDraw,
   model: ModelKey | null,
   sceneHas: (name: LitSwitch) => boolean,
-): boolean {
-  if (lean === null) return true;
+): number {
   let taken = LAMPS_TAKE[lean.lamps] + (model === null ? 0 : (MODEL_TAKES[model] ?? LIMIT));
   const has = (name: LitSwitch | SurfacePart): boolean => {
     const bit = PART[name as SurfacePart];
@@ -92,5 +94,28 @@ export function isLong(
   for (const name of Object.keys(TAKES) as (LitSwitch | SurfacePart)[])
     if (has(name)) taken += TAKES[name];
   if (lean.lamps === 'all') for (const [name, more] of TAKES_MORE) if (has(name)) taken += more;
-  return taken >= LIMIT;
+  return taken;
 }
+
+/**
+ * Whether the program of a lean draw is long, or of a whole one, `lean` being null, which always is. `model` is what shades it, and
+ * one a game wrote itself is taken to be long. `sceneHas` says which of the lit stage's switches are on.
+ */
+export const isLong = (
+  lean: LeanDraw | null,
+  model: ModelKey | null,
+  sceneHas: (name: LitSwitch) => boolean,
+): boolean => lean === null || takenBy(lean, model, sceneHas) >= LIMIT;
+
+/**
+ * Whether an Intel card has registers left to read the sun's shadow four texels at a time in it, which is a fifth quicker there in a sunlit scene. What it gives up is that speed for whatever carries
+ * more than a little, and for what is drawn whole, until its lean program is made.
+ */
+export const hasRoomForFours = (
+  lean: LeanDraw | null,
+  model: ModelKey | null,
+  sceneHas: (name: LitSwitch) => boolean,
+): boolean =>
+  lean !== null &&
+  !isLong(lean, model, sceneHas) &&
+  takenBy(lean, model, (name) => name !== 'MOVING_SUN' && sceneHas(name)) + FOURS_TAKE < LIMIT;

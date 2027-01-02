@@ -5,7 +5,7 @@
  * known number of ticks with nobody at the controls, draws it from a place it is told, and redraws that one frame until
  * it is asked to go on: two runs are the same picture, and `advance(n)` makes a strip of the frames that follow.
  *
- *     /waterline.html?scene=pond|canal|sunk|lumpy|lantern|corner|moored|beach|storm|boat   which game
+ *     /waterline.html?scene=pond|canal|court|sunk|lumpy|lantern|corner|moored|beach|storm|boat   which game
  *     &cam=x,y,z,tx,ty,tz&fov=50                        the eye and what it looks at
  *     &of=player                                        both measured from a thing, turned with it
  *     &ticks=240&warm=180                               how long it has run, and how much of that was drawn
@@ -98,6 +98,22 @@ const SETS: Readonly<Record<string, () => Set>> = {
       },
     },
     cam: [0.5, 0.5, 0, 0, 0.3, -18],
+  }),
+  /* A court of dark stone standing in still water under a pale sky, seen along a wall from a hand over the water: what the wet foot of that wall mirrors is the wall at its end, and no sky. */
+  court: () => ({
+    world: { hour: 15, clouds: 0.5, wind: 0.15, fog: 0.1, bloom: 0 },
+    entities: {
+      floor: solid('Floor', [0, -1.5, -6], [30, 0.4, 40], '#6a6c66', { pattern: 'concrete' }),
+      back: solid('Wall', [0, 2, -16], [12, 9, 0.6], '#8d8474', { pattern: 'bricks' }),
+      left: solid('Wall', [-4, 2, -6], [0.6, 9, 22], '#8d8474', { pattern: 'bricks' }),
+      right: solid('Wall', [4, 2, -6], [0.6, 9, 22], '#8d8474', { pattern: 'bricks' }),
+      water: {
+        name: 'Water',
+        position: [0, 0, -6],
+        components: { water: { size: 40, waves: 0.15, clarity: 0.5, wets: 0.9, dries: 14 } },
+      },
+    },
+    cam: [-3.2, 0.19, 2, -3.75, 0.15, -6],
   }),
   /* Two legs in still water to the hips, one partly before the other: what lies behind a pixel at the nearer one's outline is of two things. */
   legs: () => ({

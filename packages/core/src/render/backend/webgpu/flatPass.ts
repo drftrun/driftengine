@@ -16,6 +16,7 @@ import {
   unreadOfInstance,
   withoutVaryingsWgsl,
 } from '../../shaders/flat/absentVaryings.ts';
+import { hasRoomForFours } from '../../shaders/flat/registers.ts';
 import { absentLocations, sharedAttributes, withoutAbsent } from './absentAttributes.ts';
 import { vertexBufferLayouts } from './buffers.ts';
 import type { LitSwitch, PipelineCache } from './pipelineCache.ts';
@@ -405,9 +406,11 @@ function flatFragmentConstants(
       constants[String(id)] = reflectionSurface ? 1 : 0;
       continue;
     }
-    /* The card's, and no draw's: see `PipelineCache.readsFours`. */
-    if (name === 'SUN_FOURS') {
-      constants[String(id)] = cache.readsFours ? 1 : 0;
+    /* The card's, and on one with few registers what this program has left of them: see `PipelineCache.readsFours`. */
+    if (name === 'SUN_FOURS' || name === 'MOVING_FOURS') {
+      const fits =
+        name === 'SUN_FOURS' && hasRoomForFours(lean, model, (each) => cache.litSwitches[each]);
+      constants[String(id)] = cache.readsFours || fits ? 1 : 0;
       continue;
     }
     /* What this draw does without, from its key: see `flat/lean.ts`. Nothing, for a whole pipeline. */

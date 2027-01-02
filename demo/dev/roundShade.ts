@@ -66,6 +66,61 @@ grid(40, 30, (r, c) => {
   const n = [Math.sin(turn), 0, Math.cos(turn)];
   return [[2.75 + (n[0] as number) * out, 1.7 - r * 0.022, (n[2] as number) * out], n];
 });
+/**
+ * With `?rock=1.6` alone in the picture: a rock so many metres across of a few large sides, each point pushed in or out, with the normals of what is round. Its sides lie thirteen to twenty-six degrees off
+ * those near their corners and not in their middle, and a read never leaves one: shade has to lie on it evenly, with no edge across a side.
+ */
+const rock = Number(asked.get('rock') ?? 0);
+if (rock > 0) {
+  positions.length = 0;
+  normals.length = 0;
+  indices.length = 0;
+  const [rows, columns] = [6, 9];
+  const outs = Array.from({ length: (rows + 1) * columns }, () => 1 + roll() * 0.3);
+  const spot = (r: number, c: number): number[] => {
+    const [up, turn] = [(r / rows) * Math.PI, (c / columns) * Math.PI * 2];
+    const out =
+      (rock / 2) *
+      (outs[r === 0 || r === rows ? r * columns : r * columns + (c % columns)] as number);
+    return [
+      Math.sin(up) * Math.sin(turn) * out,
+      1.2 + Math.cos(up) * out,
+      Math.sin(up) * Math.cos(turn) * out,
+    ];
+  };
+  const sides = new Map<string, number[]>();
+  const of = (r: number, c: number): string =>
+    r === 0 || r === rows ? `${r}` : `${r},${c % columns}`;
+  const face = (...corners: readonly (readonly [number, number])[]): void => {
+    const [a, b, d] = corners.map(([r, c]) => spot(r, c)) as [number[], number[], number[]];
+    const [u, v] = [
+      b.map((x, i) => x - (a[i] as number)),
+      d.map((x, i) => x - (a[i] as number)),
+    ] as [number[], number[]];
+    const n = [0, 1, 2].map(
+      (i) =>
+        (u[(i + 1) % 3] as number) * (v[(i + 2) % 3] as number) -
+        (u[(i + 2) % 3] as number) * (v[(i + 1) % 3] as number),
+    );
+    for (const [r, c] of corners) {
+      const sum = sides.get(of(r, c)) ?? [0, 0, 0];
+      sides.set(
+        of(r, c),
+        sum.map((x, i) => x + (n[i] as number)),
+      );
+    }
+  };
+  for (let r = 0; r < rows; r += 1)
+    for (let c = 0; c < columns; c += 1) {
+      face([r, c], [r + 1, c], [r, c + 1]);
+      face([r, c + 1], [r + 1, c], [r + 1, c + 1]);
+    }
+  grid(rows, columns, (r, c) => {
+    const n = sides.get(of(r, c)) as number[];
+    const long = Math.hypot(...n);
+    return [spot(r, c), n.map((x) => x / long)];
+  });
+}
 /** A box of six sides. */
 function box([x, y, z]: readonly number[], [w, h, d]: readonly number[]): void {
   for (const axis of [0, 1, 2])
@@ -90,9 +145,11 @@ function box([x, y, z]: readonly number[], [w, h, d]: readonly number[]): void {
     }
 }
 box([0, -0.1, 0], [40, 0.2, 40]);
-box([-0.9, 2.75, 0.75], [5.6, 0.12, 0.3]);
-/* As near before the sheet as a chest is before a belly. */
-box([2.75, 1.73, 0.3], [0.8, 0.04, 0.3]);
+if (rock === 0) {
+  box([-0.9, 2.75, 0.75], [5.6, 0.12, 0.3]);
+  /* As near before the sheet as a chest is before a belly. */
+  box([2.75, 1.73, 0.3], [0.8, 0.04, 0.3]);
+}
 
 async function main(): Promise<void> {
   const canvas = document.querySelector('canvas') as HTMLCanvasElement;

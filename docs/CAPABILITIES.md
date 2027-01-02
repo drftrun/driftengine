@@ -1,6 +1,6 @@
 # Capabilities — what this engine does, what it does not, and what holds that true
 
-**True against engine 4.35.5**, container format 1.33, 1514 test files and 12116 tests passing.
+**True against engine 4.35.6**, container format 1.33, 1515 test files and 12119 tests passing.
 
 The single map. Anything else claiming to list what is missing is either older than this file or
 is a plan for closing one of its rows. Established by reading the tree rather than the release

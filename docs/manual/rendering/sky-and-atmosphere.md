@@ -87,6 +87,9 @@ of them bright and most of them faint, each a point one or two pixels wide at an
 They are strewn and not charted: no constellation is among them. A game made of files has the same in its
 world's settings, as `stars`, `starLight`, `starTwinkle` and `milkyWay`, and its sky turns by its hour.
 
+A sky does not know the weather. Where you draw clouds or rain of your own over the night, set `amount` to 0 for as
+long as they hide it.
+
 ## A sky of real air
 
 ```ts sample=sky/main.ts#air

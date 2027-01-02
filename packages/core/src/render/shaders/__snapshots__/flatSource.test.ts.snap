@@ -2,19 +2,19 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "a3226fd0:368383",
-  "directionalShadows+environmentProbe": "16134631:394939",
-  "directionalShadows+environmentProbe+nightEmissive": "558ba12f:397484",
-  "directionalShadows+nightEmissive": "05bc7234:370928",
+  "directionalShadows": "c117db09:368803",
+  "directionalShadows+environmentProbe": "76c4d86a:395359",
+  "directionalShadows+environmentProbe+nightEmissive": "ce56bf9e:397904",
+  "directionalShadows+nightEmissive": "3bd22bb3:371348",
   "environmentProbe": "3cc8694d:357714",
   "environmentProbe+nightEmissive": "cb917309:360259",
   "nightEmissive": "761cbe20:333703",
   "none": "79664c76:331158",
   "pointShadows": "dd3b79ab:374969",
-  "pointShadows+directionalShadows": "5dd0e9bd:412194",
-  "pointShadows+directionalShadows+environmentProbe": "decb9192:438750",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "126c18a0:441295",
-  "pointShadows+directionalShadows+nightEmissive": "3ec34ac9:414739",
+  "pointShadows+directionalShadows": "be2e1702:412614",
+  "pointShadows+directionalShadows+environmentProbe": "9b048ec7:439170",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "e61a853b:441715",
+  "pointShadows+directionalShadows+nightEmissive": "5de7212c:415159",
   "pointShadows+environmentProbe": "fad675c6:401525",
   "pointShadows+environmentProbe+nightEmissive": "db6b3222:404070",
   "pointShadows+nightEmissive": "5ef46ae5:377514",
@@ -2528,11 +2528,14 @@ const float TAPS_AGREE = 0.0039;
  * A step along the smooth plane climbs by what the normal has of the step, over what it has of the sun: \`lifts\`, in the map's depth, nothing at all where triangle and normal agree, so a box and a
  * wall are as they were. What it gives up is a large flat side with the normals of a round thing, a column of six sides: there the triangle is right, so this comes
  * in only where the normal turns by a tenth of a radian and more within that reach, and is all of it at a quarter; or where the triangle lies thirteen to twenty-six degrees off what its normal says,
- * which is one that stands askew in a surface and, of a round thing, one of fewer than eight sides.
+ * which is one that stands askew in a surface.
+ *
+ * **But only in one that is round on the scale of a body**, whose normal turns by over a radian in a metre. A rock of large sides lies as far off its normals near every corner and not in the middle of a side: followed there
+ * by its normals, whose reads never leave that side, it had an edge of shade across it. What that gives up is a crumpled thing as flat as a tablecloth, whose triangles are followed each by its own plane as before.
  */
 float sunSmooth(float reachMetres, float askew) {
   float turns = length(fwidth(vNormal)) / max(length(fwidth(vWorldPos)), 1e-6);
-  return max(smoothstep(0.10, 0.25, turns * reachMetres), askew);
+  return max(smoothstep(0.10, 0.25, turns * reachMetres), askew * smoothstep(1.2, 2.5, turns));
 }
 vec2 receiverPlaneDepthGradient(vec3 p, vec2 lifts) {
   vec3 dx = dFdx(p);

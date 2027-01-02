@@ -37,7 +37,7 @@ export interface WaterEdge {
    * pond makes nearly none whatever this says, as the waves are what foam is made by. Absent is 1.
    */
   readonly foam?: number;
-  /** How dark and how shiny what it has wetted is, 0 to 1. Absent is 1. */
+  /** How dark and how shiny what it has wetted is, 0 to 1. Absent is 1. It shines where the sky is before it, and not where a wall is. */
   readonly wet?: number;
   /**
    * How long what the water has left stays dark and shiny, seconds: a wall between two waves, a shore as they draw back, the

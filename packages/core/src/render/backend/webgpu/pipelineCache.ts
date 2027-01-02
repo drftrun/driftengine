@@ -205,7 +205,7 @@ export class PipelineCache {
   lampsNamed: ReadonlySet<FrameLamps> = new Set();
   /** Whether the whole one is slow enough here to be worth a held picture: see `shaders/flat/standIns.ts`. */
   private readonly beginsBroad: boolean;
-  /** Whether the sun's shadow is read four texels at a time: everywhere but on a card that has too few registers for it. See `SUN_FOURS`. */
+  /** Whether the sun's shadow is read four texels at a time in every program: everywhere but on a card with few registers, where one with room for it does (`hasRoomForFours`). See `SUN_FOURS`. */
   readonly readsFours: boolean;
   /** What is made by itself for each that was met, by name, and nothing where that is none. */
   private readonly ownOf = new Map<string, string>();

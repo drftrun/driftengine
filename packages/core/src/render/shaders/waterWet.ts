@@ -100,6 +100,50 @@ float leftWet(float high, vec4 phase, vec4 tall, vec4 waveX, vec4 waveZ, float u
   return wet;
 }
 
+/* How many places along it a mirrored look is followed to, how far the first is, metres, and how much farther each next. */
+const int OPEN_STEPS = 8;
+const float OPEN_FIRST = 0.3;
+const float OPEN_FARTHER = 3.0;
+/* As far as it is followed: what stands nearer than this is in the way. */
+const float OPEN_FAR = 650.0;
+
+/*
+ * How much of what a wet face mirrors is open air, 0 to 1. The shine has the colour of the haze, which is what there is to
+ * mirror by a shore and not in a court, where it is the wall at the end. At a low angle a face mirrors what lies nearly
+ * straight ahead, so the picture mostly has it: the look is followed through the depth, and what it goes behind stands in
+ * its way, by as much as the haze leaves of that. A look that goes down meets the water first and goes on from there, with
+ * what water sends back at that angle.
+ *
+ * What it gives up: whatever is drawn is taken to be as deep as the world, so a post near the eye hides the sky behind it;
+ * and where the look leaves the picture, what stands at the picture's edge is taken to go on.
+ */
+float openFrom(vec3 at, vec3 face, vec3 look) {
+  float open = look.y < 0.0 ? uLiquid.x + (1.0 - uLiquid.x) * pow(1.0 + look.y, 5.0) : 1.0;
+  if (open < 0.02) return 0.0;
+  vec3 way = vec3(look.x, abs(look.y), look.z);
+  vec4 here = uWorldToDepth * vec4(at, 1.0);
+  float along = OPEN_FIRST;
+  for (int i = 0; i < OPEN_STEPS; i++) {
+    vec4 there = uWorldToDepth * vec4(at + way * along, 1.0);
+    /* How much of the way there is in the picture: over each of its four sides, and never behind the eye. */
+    vec4 inside = vec4(here.w - here.x, here.w + here.x, here.w - here.y, here.w + here.y);
+    vec4 beyond = vec4(there.w - there.x, there.w + there.x, there.w - there.y, there.w + there.y);
+    vec4 part = mix(vec4(1.0), inside / max(inside - beyond, vec4(1e-5)), step(beyond, vec4(0.0)));
+    float seen = clamp(min(min(part.x, part.y), min(part.z, part.w)), 0.0, 1.0);
+    vec4 clip = mix(here, there, seen);
+    vec3 stands = placeBehind(clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5);
+    float off = distance(stands, uCameraPos);
+    float reached = seen < 1.0 ? OPEN_FAR : distance(at + way * along, uCameraPos);
+    /* The face itself is never in its own way, and at a low angle the first steps are no pixel away from it: what is in the
+       way stands before the plane of the face, as the eye and the look both do. */
+    bool before = dot(stands - at, face) > 0.02 + 0.005 * distance(stands, at);
+    if (before && off < reached * 0.99 - 0.02) return open * mediumFog(off, stands.y);
+    if (seen < 1.0) break;
+    along *= OPEN_FARTHER;
+  }
+  return open;
+}
+
 void main() {
   vec3 at = placeBehind(vUv);
   /* All of what is there, and nothing added. */
@@ -184,6 +228,8 @@ void main() {
   vec3 shone = normalize(face + vec3(slope.x, 0.0, slope.y) * 0.5 * (1.0 - lean));
   float facing = clamp(dot(shone, view), 0.0, 1.0);
   float sheen = max(film, 0.5 * wet) * uEdge.z * (uLiquid.x + (0.5 - 0.5 * uLiquid.x) * pow(1.0 - facing, 5.0)) * smoothstep(-0.02, 0.0, over);
+  /* And only what is there to be mirrored: nearly every wet pixel shines too little for the question to be asked. */
+  if (sheen > 0.004) sheen *= openFrom(at, face, reflect(-view, shone));
   /* What falls on the foam, which lies every way on a face and so is lit from above it as much as from before it. */
   vec3 heaped = normalize(face + vec3(0.0, 0.7, 0.0));
   vec3 incident = uAmbient + uDirectionalColor * sunShade(at) * max(dot(heaped, uDirectionalDir), 0.0);

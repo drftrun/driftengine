@@ -13,10 +13,11 @@ import {
 } from '../../shadowMap.ts';
 import { FROST_RADIUS_CAP, FROST_SPREAD } from '../../glassShadow.ts';
 
-/** Whether the card reads the sun's shadow four texels at a time: see `sunFours`. Declared ahead of it, where every permutation does, and only in what WebGPU is given. */
+/** Whether the sun's shadow is read four texels at a time, and that of what moves: see `sunFours`. Declared ahead of it, where every permutation does, and only in what WebGPU is given. */
 export const SUN_FOURS_GLSL = `
 #if FOURS
 const bool SUN_FOURS = true;  // wgsl:override
+const bool MOVING_FOURS = true;  // wgsl:override
 #endif
 `;
 
@@ -30,11 +31,14 @@ const float TAPS_AGREE = ${TAPS_AGREE};
  * A step along the smooth plane climbs by what the normal has of the step, over what it has of the sun: \`lifts\`, in the map's depth, nothing at all where triangle and normal agree, so a box and a
  * wall are as they were. What it gives up is a large flat side with the normals of a round thing, a column of six sides: there the triangle is right, so this comes
  * in only where the normal turns by a tenth of a radian and more within that reach, and is all of it at a quarter; or where the triangle lies thirteen to twenty-six degrees off what its normal says,
- * which is one that stands askew in a surface and, of a round thing, one of fewer than eight sides.
+ * which is one that stands askew in a surface.
+ *
+ * **But only in one that is round on the scale of a body**, whose normal turns by over a radian in a metre. A rock of large sides lies as far off its normals near every corner and not in the middle of a side: followed there
+ * by its normals, whose reads never leave that side, it had an edge of shade across it. What that gives up is a crumpled thing as flat as a tablecloth, whose triangles are followed each by its own plane as before.
  */
 float sunSmooth(float reachMetres, float askew) {
   float turns = length(fwidth(vNormal)) / max(length(fwidth(vWorldPos)), 1e-6);
-  return max(smoothstep(0.10, 0.25, turns * reachMetres), askew);
+  return max(smoothstep(0.10, 0.25, turns * reachMetres), askew * smoothstep(1.2, 2.5, turns));
 }
 vec2 receiverPlaneDepthGradient(vec3 p, vec2 lifts) {
   vec3 dx = dFdx(p);
@@ -150,8 +154,8 @@ float sunLeeway(float away, float spread) {
 /*
  * **The same square read four texels at a time**, where a device can: the depths are the same ones, and so is what each counts, and it is
  * four reads where sixteen were. On a phone sixteen reads a layer were over half of what a small lit scene took. It is in what WebGPU is
- * given and in nothing WebGL2 is: \`textureGather\` is of GLSL ES 3.10. **And on no Intel card**, where \`SUN_FOURS\` is off: sixteen depths at once are more than it has registers for,
- * and a plain wall kept fourteen of them in memory for it, where what is drawn next can read them (registers.ts). How much of the light is there, and how much was asked, for \`q\` squares of two.
+ * given and in nothing WebGL2 is: \`textureGather\` is of GLSL ES 3.10. **On an Intel card only where there is room**: sixteen depths at once are many registers, and a program that has not that many left keeps
+ * some in memory, where what is drawn next can read them. So \`SUN_FOURS\` is on there in what carries little (\`hasRoomForFours\`, registers.ts), and \`MOVING_FOURS\` in nothing. How much of the light is there, and how much was asked, for \`q\` squares of two.
  */
 vec2 sunFours(vec3 p, vec2 gradient, vec2 low, vec2 cell, float reach, float limit, float slack, float span, int squares, float layer) {
   float onGround = length(uDirectionalDir.xz) * span;
@@ -196,7 +200,7 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   float slopeLimit = 13.9 / uShadowMapSize;
   float slack = tolerance / span;
 #if FOURS
-  if (SUN_FOURS) {
+  if (MOVING_FOURS) {
     if (spread <= 0.0) {
       vec2 fours = sunFours(pm, gradient, low, cell, reach, slopeLimit, slack, span, aside > 2 ? 4 : 1, ${SUN_DYNAMIC_LAYER}.0);
       return fours.x / max(fours.y, 1e-4);

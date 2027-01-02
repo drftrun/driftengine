@@ -85,7 +85,8 @@ it does what water does there, and `{}` is all of it:
   threads and patches that drift and dissolve, thick in a gale and almost none in a still pond.
   `foam` is how much, 0 to 2, against what the waves make.
 - **A wetted band** above the line, dark and shining and drier the higher, which follows the waves.
-  `wet` is how much, 0 to 1.
+  `wet` is how much, 0 to 1. At a low angle it mirrors the sky where the sky is what lies ahead, and
+  where a wall does it stays dark.
 - **What it has left stays wet and dries**: a wall between two waves is dark up to where the last crest
   stood, a shore as far as the last one ran, and a pool that is drained leaves its sides dark, driest
   at the top. `dries` is how long that takes, in seconds, 10 unless said. A falling level is followed by the

@@ -118,7 +118,8 @@ const GRASS = srgbColor(0.4, 0.5, 0.36);
 const WALL = srgbColor(0.62, 0.6, 0.56);
 const STONE = srgbColor(0.5, 0.52, 0.58);
 
-solid(0, -0.5, 0, ARENA, 0.5, ARENA, GRASS);
+// Under the walls as well: two boxes that only touch can leave a pixel of sky between them.
+solid(0, -0.5, 0, ARENA + 1, 0.5, ARENA + 1, GRASS);
 for (const side of [-1, 1]) {
   solid(side * (ARENA + 0.5), 0.75, 0, 0.5, 0.75, ARENA + 1, WALL);
   solid(0, 0.75, side * (ARENA + 0.5), ARENA, 0.75, 0.5, WALL);

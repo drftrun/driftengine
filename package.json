@@ -1,7 +1,7 @@
 {
   "name": "@driftengine/workspace",
   "private": true,
-  "version": "4.35.5",
+  "version": "4.35.6",
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
@@ -69,7 +69,7 @@
   },
   "devDependencies": {
     "@driftengine/assets": "^4.35.4",
-    "@driftengine/core": "^4.35.5",
+    "@driftengine/core": "^4.35.6",
     "@driftengine/drft": "^4.35.4",
     "@jsquash/jpeg": "1.6.0",
     "@types/node": "^26.2.0",

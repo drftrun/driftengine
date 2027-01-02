@@ -1,5 +1,37 @@
 [
   {
+    "version": "4.35.6",
+    "date": "2027-01-02",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "The wet foot of a wall in water stays dark where a wall is what lies ahead of it. At a low angle a wet face is half a mirror, and it was given the colour of the haze whatever stood before it, so in a court, a canal or a flooded room the band over the water was as pale as the sky and looked like a gap in the wall. The film follows its look through the picture now: what stands in the way holds the shine back, as much of it as the haze leaves, and a look that goes down meets the water first. Under an open sky, along a quay or a shore, wet stone and sand shine as before. What is mirrored has no colour of its own, so a white wall in the sun is not seen in the film. There is no difference to be measured in what it costs on a desktop card; a phone was not measured.",
+        "short": "Wet stone at the foot of a wall stays dark where a wall lies ahead: it was given the colour of the sky at a low angle, which looked like a gap in the wall."
+      },
+      {
+        "kind": "fixed",
+        "text": "No straight edge of shade runs across the side of a rock. 4.35.5 followed the smooth normal of a surface wherever one of its triangles lay far off it, which is right for a sleeve and wrong for a stone with large sides, where it began in the middle of one. It is done only where a surface is round on the scale of a body. Shirts and sleeves are as even as in 4.35.5, and rocks are as they were before it.",
+        "short": "No straight edge of shade across the side of a large rock, which 4.35.5 had brought: smooth normals are followed only where a surface is as round as a body is."
+      },
+      {
+        "kind": "fixed",
+        "text": "An Intel card reads the sun's shadow four texels at a time again wherever a surface leaves it the registers for that, which plain surfaces do. 4.35.5 had switched it off for all of them, and that took a fifth of the speed of a sunlit scene on one such laptop. What moves is still read one texel at a time there, and so is a surface with wetness, hair, skin or the like on it where the two would not fit. And what was said of it in 4.35.5 was wrong in one point: a plain wall had never been short of registers. This is worked out with Intel's own compiler for Linux. How much faster it is has not been measured on a laptop yet, and a laptop with Windows was never looked at.",
+        "short": "Intel cards read the sun's shadow four texels at once again where a surface leaves them room, as plain ones do: 4.35.5 had switched it off for all, at a fifth of the speed."
+      },
+      {
+        "kind": "fixed",
+        "text": "The arena that `npm create @driftengine` and the example of a first game begin with has its floor under its walls. The two only touched, and a pixel or two of sky showed between them. A game already begun from it has the same: make the floor a metre wider on each side.",
+        "short": "The arena a first game begins with has its floor under its walls: the two only touched, and a pixel or two of sky showed between them."
+      }
+    ]
+  },
+  {
     "version": "4.35.5",
     "date": "2027-01-01",
     "packages": [
